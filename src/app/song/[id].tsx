@@ -38,7 +38,16 @@ export default function SongScreen() {
   // ----- audio preview -----
   const player = useAudioPlayer(song ? { uri: song.id } : null);
   const audio = useAudioPlayerStatus(player);
-  useEffect(() => () => player.pause(), [player]);
+  useEffect(
+    () => () => {
+      try {
+        player.pause();
+      } catch {
+        // player already released
+      }
+    },
+    [player],
+  );
   const seek = useCallback(
     (sec: number) => {
       player.seekTo(Math.max(0, sec - 0.2));
