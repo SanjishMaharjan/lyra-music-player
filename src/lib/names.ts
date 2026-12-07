@@ -1,0 +1,56 @@
+export const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'flac', 'ogg', 'opus', 'wav', 'aac'];
+
+/** Display file name from a file:// or SAF content:// URI (handles %2F-encoded document ids). */
+export function nameFromUri(uri: string): string {
+  let s = uri.replace(/\/+$/, '');
+  try {
+    s = decodeURIComponent(s);
+  } catch {
+    // keep raw
+  }
+  const cut = Math.max(s.lastIndexOf('/'), s.lastIndexOf(':'));
+  return s.slice(cut + 1);
+}
+
+export function extOf(name: string): string {
+  const i = name.lastIndexOf('.');
+  return i > 0 ? name.slice(i + 1).toLowerCase() : '';
+}
+
+/** File name without its extension. */
+export function baseName(name: string): string {
+  const i = name.lastIndexOf('.');
+  return i > 0 ? name.slice(0, i) : name;
+}
+
+export function isAudio(name: string): boolean {
+  return AUDIO_EXTENSIONS.includes(extOf(name));
+}
+
+export function isLrc(name: string): boolean {
+  return extOf(name) === 'lrc';
+}
+
+const NOISE =
+  /[([](?:official(?: music| lyric(?:al)?| audio)? ?(?:video|audio)?|lyrics?(?: video)?|audio|hd|hq|4k|full song|video song|mv|visuali[sz]er)[)\]]/gi;
+
+/** Strip common YouTube-download noise from a title. */
+export function cleanTitle(s: string): string {
+  return s
+    .replace(NOISE, '')
+    .replace(/\s*[-|]\s*$/, '')
+    .replace(/_/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/** Guess title/artist from a file name like "01. Artist - Title (Official Video).mp3". */
+export function parseFilename(name: string): { title: string; artist?: string } {
+  let s = baseName(name).replace(/_/g, ' ');
+  s = s.replace(/^\s*\d{1,3}\s*[.\-_)]\s*/, ''); // track number
+  const parts = s.split(/\s+[-–—]\s+/);
+  if (parts.length >= 2) {
+    return { artist: parts[0].trim(), title: cleanTitle(parts.slice(1).join(' - ')) };
+  }
+  return { title: cleanTitle(s) };
+}
