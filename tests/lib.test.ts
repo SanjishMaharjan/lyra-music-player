@@ -144,3 +144,10 @@ test('extract: generic page picks lyric block over menu', () => {
   assert.ok(out.includes('Mero mann ko kura 11'));
   assert.ok(!out.includes('Privacy'));
 });
+
+test('Devanagari titles survive normalization and utf8 decoding', async () => {
+  const { utf8 } = await import('../src/lib/tags');
+  assert.equal(utf8(new Uint8Array(Buffer.from('सजनी — ♪ 😀', 'utf8'))), 'सजनी — ♪ 😀');
+  assert.equal(normalize('सजनी (Live)'), 'सजनी');
+  assert.ok(scoreMatch({ title: 'सजनी', artist: 'Arijit' }, { trackName: 'सजनी', artistName: 'Arijit' }) > 0.85);
+});

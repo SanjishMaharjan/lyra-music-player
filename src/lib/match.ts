@@ -1,11 +1,24 @@
+let NON_WORD: RegExp;
+try {
+  NON_WORD = new RegExp('[^\\p{L}\\p{N}\\p{M}]+', 'gu');
+} catch {
+  // engines without Unicode property escapes: keep Latin, Latin-1, Devanagari, digits
+  NON_WORD = /[^a-z0-9À-ɏऀ-ॿ]+/g;
+}
+
+function fold(s: string): string {
+  try {
+    return s.normalize('NFKD').replace(/[̀-ͯ]/g, '');
+  } catch {
+    return s;
+  }
+}
+
 export function normalize(s: string | undefined | null): string {
-  return (s ?? '')
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
+  return fold((s ?? '').toLowerCase())
     .replace(/\(.*?\)|\[.*?\]/g, ' ')
     .replace(/\b(feat|ft|featuring)\b.*$/, ' ')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(NON_WORD, ' ')
     .trim();
 }
 
