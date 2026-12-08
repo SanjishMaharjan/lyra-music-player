@@ -12,6 +12,7 @@ const WebView = RNWebView as unknown as ComponentType<WebViewProps & { ref?: Ref
 import { extractLyricsFromHtml } from '../lib/extract';
 import { isSyncedText } from '../lib/lrc';
 import { useStore } from '../store';
+import { toast } from '../ui/overlays';
 import { Button, IconButton, Tag } from '../ui/components';
 import { F, radius, space, useTheme } from '../ui/theme';
 
@@ -61,6 +62,7 @@ export default function WebLyrics() {
     setSaving(true);
     try {
       await save(song.id, draft, { overwrite });
+      toast('Saved lyrics from the web');
       setDraft(null);
       router.back();
     } catch (e) {

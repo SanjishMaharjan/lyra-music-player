@@ -10,7 +10,8 @@ import { stopForPreview } from '../../player';
 import { deleteLrc, readLrc } from '../../services/library';
 import { findCandidates, searchText, type Candidate } from '../../services/lrclib';
 import { pendingFrom, statusOf, useStore, type PendingLyrics } from '../../store';
-import { Button, Card, IconButton, SectionTitle, StatusBadge, Tag, formatDuration } from '../../ui/components';
+import { Button, Card, IconButton, SectionTitle, Skeleton, StatusBadge, Tag, formatDuration } from '../../ui/components';
+import { toast } from '../../ui/overlays';
 import { LyricsView } from '../../ui/LyricsView';
 import { F, radius, space, useTheme } from '../../ui/theme';
 
@@ -34,6 +35,7 @@ export default function SongScreen() {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [saving, setSaving] = useState(false);
+  const [loadingSaved, setLoadingSaved] = useState(!!song?.lrcUri);
   const [editor, setEditor] = useState<string | null>(null);
   const [manual, setManual] = useState('');
   const barWidth = useRef(0);
@@ -66,14 +68,17 @@ export default function SongScreen() {
   useEffect(() => {
     if (!song?.lrcUri) {
       setSaved(null);
+      setLoadingSaved(false);
       return;
     }
+    setLoadingSaved(true);
     readLrc(song.lrcUri)
       .then((text) => {
         setSaved(text);
         setSelection({ key: 'saved', source: 'saved', text, synced: isSyncedText(text), label: 'Saved .lrc file', score: 1 });
       })
-      .catch(() => setSaved(null));
+      .catch(() => setSaved(null))
+      .finally(() => setLoadingSaved(false));
   }, [song?.lrcUri]);
 
   // ----- search -----
@@ -114,6 +119,7 @@ export default function SongScreen() {
         instrumental: selection.instrumental,
         overwrite: overwrite ?? (!!song.lrcUri || settings.overwrite),
       });
+      toast(selection.synced ? 'Saved synced lyrics' : 'Saved lyrics', 'checkmark-circle');
     } catch (e) {
       if ((e as Error).message === 'EXISTS') {
         Alert.alert('Lyrics file already exists', 'Replace the existing .lrc file for this song?', [
@@ -230,7 +236,9 @@ export default function SongScreen() {
 
         {/* Lyrics preview */}
         <Card style={{ gap: space(3) }}>
-          {selection ? (
+          {loadingSaved ? (
+            <LyricsSkeleton label="Opening saved lyrics…" />
+          ) : selection ? (
             <>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
                 <View style={{ flex: 1, gap: 4 }}>
@@ -266,10 +274,7 @@ export default function SongScreen() {
               )}
             </>
           ) : searching ? (
-            <View style={{ paddingVertical: space(8), alignItems: 'center', gap: space(3) }}>
-              <ActivityIndicator color={t.accent} />
-              <Text style={{ color: t.muted }}>Searching LRCLIB…</Text>
-            </View>
+            <LyricsSkeleton label="Searching LRCLIB for lyrics…" />
           ) : (
             <View style={{ paddingVertical: space(6), alignItems: 'center', gap: space(2) }}>
               <Ionicons name="search-outline" size={28} color={t.faint} />
@@ -282,6 +287,21 @@ export default function SongScreen() {
         </Card>
 
         {/* Matches */}
+        {searching && !candidates?.length && (
+          <View style={{ gap: space(2) }}>
+            <SectionTitle right={<ActivityIndicator size="small" color={t.accent} />}>Finding matches on LRCLIB…</SectionTitle>
+            {[0, 1, 2].map((i) => (
+              <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: space(3), padding: space(3.5), borderRadius: radius.md, backgroundColor: t.surface }}>
+                <Skeleton width={20} height={20} radius={10} />
+                <View style={{ flex: 1, gap: 6 }}>
+                  <Skeleton width={`${70 - i * 12}%`} height={13} />
+                  <Skeleton width={`${45 - i * 6}%`} height={11} />
+                </View>
+                <Skeleton width={52} height={20} radius={10} />
+              </View>
+            ))}
+          </View>
+        )}
         {(candidates?.length ?? 0) > 0 && (
           <View>
             <SectionTitle right={searching ? <ActivityIndicator size="small" color={t.muted} /> : undefined}>
@@ -422,5 +442,20 @@ function LyricsEditor({ value, onClose, onDone }: { value: string | null; onClos
         />
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+function LyricsSkeleton({ label }: { label: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ gap: space(3), paddingVertical: space(2) }} accessibilityLabel={label} accessibilityRole="progressbar">
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
+        <ActivityIndicator size="small" color={t.accent} />
+        <Text style={{ color: t.muted, fontSize: 13.5 }}>{label}</Text>
+      </View>
+      {[82, 64, 90, 55, 74, 40].map((w, i) => (
+        <Skeleton key={i} width={`${w}%`} height={16} />
+      ))}
+    </View>
   );
 }

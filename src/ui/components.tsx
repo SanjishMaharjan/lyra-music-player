@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import type { ComponentProps, ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
+import { AccessibilityInfo, ActivityIndicator, Animated, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from './Text';
 import type { LyricsStatus } from '../services/library';
 import { F, radius, space, useTheme, type Theme } from './theme';
@@ -202,6 +202,14 @@ export function EmptyState({ icon, title, body, action }: { icon: IconName; titl
   );
 }
 
+/** "1 h 12 min" / "34 min" total for a list of songs. */
+export function totalLength(songs: { duration?: number }[]): string {
+  const sec = songs.reduce((n, s) => n + (s.duration ?? 0), 0);
+  const h = Math.floor(sec / 3600);
+  const m = Math.round((sec % 3600) / 60);
+  return h ? `${h} h ${m} min` : `${m} min`;
+}
+
 export function formatDuration(sec?: number): string {
   if (!sec) return '';
   const s = Math.round(sec);
@@ -219,3 +227,24 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
 });
+
+/** Placeholder block that gently pulses while content loads (still when reduce-motion is on). */
+export function Skeleton({ width, height, radius: r = 8, style }: { width: number | `${number}%`; height: number; radius?: number; style?: StyleProp<ViewStyle> }) {
+  const t = useTheme();
+  const pulse = useRef(new Animated.Value(0.5)).current;
+  useEffect(() => {
+    let loop: Animated.CompositeAnimation | null = null;
+    AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (reduce) return;
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulse, { toValue: 1, duration: 650, useNativeDriver: true }),
+          Animated.timing(pulse, { toValue: 0.5, duration: 650, useNativeDriver: true }),
+        ]),
+      );
+      loop.start();
+    });
+    return () => loop?.stop();
+  }, [pulse]);
+  return <Animated.View style={[{ width, height, borderRadius: r, backgroundColor: t.raised, opacity: pulse }, style]} />;
+}

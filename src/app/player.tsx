@@ -4,7 +4,9 @@ import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, FlatList, Modal, PanResponder, Pressable, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { cycleRepeat, next, previous, removeFromQueue, seekTo, skipTo, toggleShuffle, togglePlay, usePlayer } from '../player';
+import { useMusic } from '../music';
+import { cycleRepeat, next, previous, removeFromQueue, seekTo, setSleepTimer, skipTo, toggleShuffle, togglePlay, usePlayer } from '../player';
+import { Sheet, SheetItem, openAddToPlaylist, toast } from '../ui/overlays';
 import { readLrc, type Song } from '../services/library';
 import { useStore } from '../store';
 import { Artwork } from '../ui/Artwork';
@@ -24,6 +26,8 @@ export default function NowPlaying() {
   const [lyrics, setLyrics] = useState<string | null>(null);
   const [mode, setMode] = useState<'art' | 'lyrics'>('art');
   const [queueOpen, setQueueOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [sleepOpen, setSleepOpen] = useState(false);
   const userPicked = useRef(false);
 
   // load lyrics for the current song; open on lyrics when the song has them
@@ -91,7 +95,8 @@ export default function NowPlaying() {
           <Text style={{ color: t.muted, fontSize: 12.5 }}>Playing from</Text>
           <Text style={{ color: t.text, fontSize: 14, fontFamily: F[700] }}>{source}</Text>
         </View>
-        <IconButton icon="list" size={24} label="Up next" onPress={() => setQueueOpen(true)} />
+        <SleepBadge />
+        <IconButton icon="ellipsis-horizontal" size={24} label="More options" onPress={() => setMoreOpen(true)} />
       </View>
 
       {/* stage */}
@@ -107,6 +112,7 @@ export default function NowPlaying() {
                 <Artwork song={song} size={52} radius={12} />
               </Pressable>
               <TitleBlock song={song} small />
+              <LikeButton id={song.id} />
             </View>
             {lyrics ? <StageLyrics text={lyrics} /> : <NoLyrics song={song} />}
           </View>
@@ -115,7 +121,14 @@ export default function NowPlaying() {
 
       {/* controls */}
       <View style={{ paddingHorizontal: space(6), paddingBottom: insets.bottom + space(4), gap: space(4) }}>
-        {mode === 'art' && <TitleBlock song={song} />}
+        {mode === 'art' && (
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space(3) }}>
+            <View style={{ flex: 1 }}>
+              <TitleBlock song={song} />
+            </View>
+            <LikeButton id={song.id} />
+          </View>
+        )}
         <Seekbar />
         <Controls />
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space(3) }}>
@@ -126,6 +139,19 @@ export default function NowPlaying() {
       </View>
 
       <QueueSheet visible={queueOpen} onClose={() => setQueueOpen(false)} />
+
+      <Sheet visible={moreOpen} onClose={() => setMoreOpen(false)} title={song.title}>
+        <SheetItem icon="add-circle-outline" label="Add to playlist" onPress={() => (setMoreOpen(false), openAddToPlaylist([song.id]))} />
+        <SheetItem icon="list" label="Up next" onPress={() => (setMoreOpen(false), setQueueOpen(true))} />
+        <SheetItem icon="moon-outline" label="Sleep timer" onPress={() => (setMoreOpen(false), setSleepOpen(true))} />
+        <SheetItem
+          icon="text-outline"
+          label={song.lrcUri ? 'Change lyrics' : 'Find lyrics'}
+          onPress={() => (setMoreOpen(false), router.push({ pathname: '/song/[id]', params: { id: song.key } }))}
+        />
+      </Sheet>
+
+      <SleepSheet visible={sleepOpen} onClose={() => setSleepOpen(false)} />
     </Animated.View>
   );
 }
@@ -354,5 +380,70 @@ function QueueSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
         />
       </View>
     </Modal>
+  );
+}
+
+function LikeButton({ id }: { id: string }) {
+  const t = useTheme();
+  const liked = useMusic((s) => s.liked.includes(id));
+  const toggle = useMusic((s) => s.toggleLike);
+  const scale = useRef(new Animated.Value(1)).current;
+  return (
+    <Pressable
+      hitSlop={10}
+      accessibilityLabel={liked ? 'Remove from liked songs' : 'Like'}
+      accessibilityState={{ selected: liked }}
+      onPress={() => {
+        toggle(id);
+        Animated.sequence([
+          Animated.timing(scale, { toValue: 1.3, duration: 90, useNativeDriver: true }),
+          Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 24 }),
+        ]).start();
+      }}
+      style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+    >
+      <Animated.View style={{ transform: [{ scale }] }}>
+        <Ionicons name={liked ? 'heart' : 'heart-outline'} size={28} color={liked ? t.accent : t.muted} />
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+function SleepBadge() {
+  const t = useTheme();
+  const sleep = usePlayer((s) => s.sleep);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (typeof sleep !== 'number') return;
+    const i = setInterval(() => tick((n) => n + 1), 15_000);
+    return () => clearInterval(i);
+  }, [sleep]);
+  if (sleep === null) return null;
+  const label = sleep === 'end' ? 'End of song' : `${Math.max(1, Math.ceil((sleep - Date.now()) / 60_000))} min`;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space(2.5), paddingVertical: 5, borderRadius: radius.pill, backgroundColor: t.accentSoft, marginRight: space(1) }}>
+      <Ionicons name="moon" size={12} color={t.accent} />
+      <Text style={{ color: t.accent, fontSize: 12, fontFamily: F[700] }}>{label}</Text>
+    </View>
+  );
+}
+
+function SleepSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const t = useTheme();
+  const sleep = usePlayer((s) => s.sleep);
+  const pick = (v: number | 'end' | null, msg: string) => {
+    setSleepTimer(v);
+    onClose();
+    toast(msg, v === null ? 'close-circle' : 'moon');
+  };
+  return (
+    <Sheet visible={visible} onClose={onClose} title="Sleep timer">
+      {[15, 30, 45, 60].map((m) => (
+        <SheetItem key={m} icon="time-outline" label={`${m} minutes`} onPress={() => pick(m, `Music stops in ${m} minutes`)} />
+      ))}
+      <SheetItem icon="musical-note-outline" label="End of this song" onPress={() => pick('end', 'Music stops after this song')} />
+      {sleep !== null && <SheetItem icon="close-circle-outline" label="Turn off timer" danger onPress={() => pick(null, 'Sleep timer off')} />}
+      <Text style={{ color: t.faint, fontSize: 12.5, paddingHorizontal: space(5), paddingTop: space(2) }}>Playback pauses when the timer ends.</Text>
+    </Sheet>
   );
 }

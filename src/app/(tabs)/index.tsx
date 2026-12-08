@@ -4,7 +4,9 @@ import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } fro
 import { FlatList, Modal, Pressable, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { normalize } from '../../lib/match';
+import { useMusic } from '../../music';
 import { addToQueue, playNext, playSongs, shuffleAll, usePlayer } from '../../player';
+import { openAddToPlaylist, toast } from '../../ui/overlays';
 import type { Song } from '../../services/library';
 import { useStore } from '../../store';
 import { Artwork } from '../../ui/Artwork';
@@ -172,10 +174,14 @@ const SongRow = memo(function SongRow({ song, onPlay, onMenu }: { song: Song; on
 function SongMenu({ song, onClose }: { song: Song | null; onClose: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const liked = useMusic((s) => (song ? s.liked.includes(song.id) : false));
+  const toggleLike = useMusic((s) => s.toggleLike);
   const items: [IconName, string, () => void][] = song
     ? [
-        ['play-skip-forward-outline', 'Play next', () => playNext(song)],
-        ['list-outline', 'Add to queue', () => addToQueue(song)],
+        ['play-skip-forward-outline', 'Play next', () => (playNext(song), toast('Playing next'))],
+        ['list-outline', 'Add to queue', () => (addToQueue(song), toast('Added to queue'))],
+        ['add-circle-outline', 'Add to playlist', () => openAddToPlaylist([song.id])],
+        [liked ? 'heart' : 'heart-outline', liked ? 'Remove from liked songs' : 'Like', () => (toggleLike(song.id), toast(liked ? 'Removed from liked songs' : 'Added to liked songs', liked ? 'heart-dislike' : 'heart'))],
         [song.lrcUri ? 'text-outline' : 'search-outline', song.lrcUri ? 'View or change lyrics' : 'Find lyrics', () => router.push({ pathname: '/song/[id]', params: { id: song.key } })],
       ]
     : [];

@@ -31,6 +31,9 @@ export default function TabsLayout() {
         <TabTrigger name="index" href="/" asChild>
           <TabButton icon="musical-notes" label="Songs" t={t} />
         </TabTrigger>
+        <TabTrigger name="playlists" href="/playlists" asChild>
+          <TabButton icon="albums" label="Playlists" t={t} />
+        </TabTrigger>
         <TabTrigger name="lyrics" href="/lyrics" asChild>
           <TabButton icon="text" label="Lyrics" t={t} />
         </TabTrigger>

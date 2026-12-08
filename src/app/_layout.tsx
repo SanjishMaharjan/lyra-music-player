@@ -11,6 +11,7 @@ import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useStore } from '../store';
+import { OverlayHost } from '../ui/overlays';
 import { useTheme } from '../ui/theme';
 
 export default function RootLayout() {
@@ -33,12 +34,14 @@ export default function RootLayout() {
           <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
           <Stack.Screen name="player" options={{ animation: 'slide_from_bottom', gestureEnabled: true, gestureDirection: 'vertical' }} />
           <Stack.Screen name="settings" options={{ animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="playlist/add" options={{ animation: 'slide_from_bottom' }} />
         </Stack>
       ) : (
         <View style={{ flex: 1, backgroundColor: t.bg, alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator color={t.accent} />
         </View>
       )}
+      {ready && <OverlayHost />}
     </SafeAreaProvider>
   );
 }

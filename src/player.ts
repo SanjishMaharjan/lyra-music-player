@@ -1,5 +1,7 @@
 import { createAudioPlaylist, setAudioModeAsync, type AudioPlaylist, type AudioPlaylistLoopMode } from 'expo-audio';
+import { AppState } from 'react-native';
 import { create } from 'zustand';
+import { useMusic } from './music';
 import { getArtwork, peekArtwork } from './services/artwork';
 import type { Song } from './services/library';
 import { useStore } from './store';
@@ -20,6 +22,8 @@ interface PlayerState {
   duration: number;
   /** where the queue came from, shown in Now Playing */
   source: string;
+  /** sleep timer: epoch ms to stop at, 'end' = stop when the current song finishes */
+  sleep: number | 'end' | null;
 }
 
 export const usePlayer = create<PlayerState>(() => ({
@@ -33,6 +37,7 @@ export const usePlayer = create<PlayerState>(() => ({
   position: 0,
   duration: 0,
   source: 'Songs',
+  sleep: null,
 }));
 
 const LOOP: Record<Repeat, AudioPlaylistLoopMode> = { off: 'none', all: 'all', one: 'single' };
@@ -56,11 +61,7 @@ function shuffled<T>(a: T[]): T[] {
 
 async function ensurePlaylist(): Promise<AudioPlaylist> {
   if (playlist) return playlist;
-  await setAudioModeAsync({
-    playsInSilentMode: true,
-    shouldPlayInBackground: true,
-    interruptionMode: 'doNotMix',
-  }).catch(() => {});
+  await applyAudioMode();
   const pl = createAudioPlaylist({ sources: [], updateInterval: 500, loop: LOOP[usePlayer.getState().repeat] });
   pl.addListener('playlistStatusUpdate', (s) => {
     usePlayer.setState({
@@ -73,6 +74,12 @@ async function ensurePlaylist(): Promise<AudioPlaylist> {
   });
   pl.addListener('trackChanged', ({ currentIndex }) => {
     usePlayer.setState({ index: currentIndex, position: 0 });
+    if (usePlayer.getState().sleep === 'end') {
+      pl.pause();
+      usePlayer.setState({ sleep: null });
+    }
+    const id = usePlayer.getState().queue[currentIndex];
+    if (id) useMusic.getState().markPlayed(id);
     refreshLockScreen();
   });
   playlist = pl;
@@ -123,6 +130,7 @@ export async function playSongs(songs: Song[], start: number, source = 'Songs') 
   load(pl, queue);
   pl.skipTo(index);
   pl.play();
+  useMusic.getState().markPlayed(queue[index]);
   refreshLockScreen();
 }
 
@@ -218,4 +226,42 @@ export function removeFromQueue(index: number) {
 /** Stop the full player (e.g. before the lyrics screen previews a song). */
 export function stopForPreview() {
   playlist?.pause();
+}
+
+// ---------- background playback ----------
+async function applyAudioMode() {
+  const background = useStore.getState().settings.backgroundPlay;
+  await setAudioModeAsync({
+    playsInSilentMode: true,
+    shouldPlayInBackground: background,
+    interruptionMode: 'doNotMix',
+  }).catch(() => {});
+}
+
+let lastBackground = useStore.getState().settings.backgroundPlay;
+useStore.subscribe((s) => {
+  if (s.settings.backgroundPlay !== lastBackground) {
+    lastBackground = s.settings.backgroundPlay;
+    if (playlist) applyAudioMode();
+  }
+});
+
+AppState.addEventListener('change', (state) => {
+  if (state === 'background' && !useStore.getState().settings.backgroundPlay) playlist?.pause();
+});
+
+// ---------- sleep timer ----------
+let sleepTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** minutes from now, 'end' for end of the current song, or null to cancel. */
+export function setSleepTimer(choice: number | 'end' | null) {
+  if (sleepTimer) clearTimeout(sleepTimer);
+  sleepTimer = null;
+  if (choice === null || choice === 'end') return usePlayer.setState({ sleep: choice });
+  const at = Date.now() + choice * 60_000;
+  usePlayer.setState({ sleep: at });
+  sleepTimer = setTimeout(() => {
+    playlist?.pause();
+    usePlayer.setState({ sleep: null });
+  }, choice * 60_000);
 }

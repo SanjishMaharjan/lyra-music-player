@@ -47,6 +47,20 @@ export default function Settings() {
         </View>
 
         <View>
+          <SectionTitle>Player</SectionTitle>
+          <Card style={{ padding: 0 }}>
+            <Row
+              icon="phone-portrait-outline"
+              title="Keep playing in the background"
+              subtitle={settings.backgroundPlay ? 'Music keeps going with the screen off or in other apps' : 'Music pauses when you leave the app'}
+              right={<Switch value={settings.backgroundPlay} onValueChange={(v) => update({ backgroundPlay: v })} trackColor={{ true: t.accent }} thumbColor="#fff" />}
+            />
+            <Divider />
+            <Row icon="moon-outline" title="Sleep timer" subtitle="Open the player and tap ⋯ to set one" />
+          </Card>
+        </View>
+
+        <View>
           <SectionTitle>Finding lyrics</SectionTitle>
           <Card style={{ padding: 0 }}>
             <Row

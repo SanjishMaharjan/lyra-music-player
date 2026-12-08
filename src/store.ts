@@ -22,6 +22,8 @@ export interface Settings {
   overwrite: boolean;
   autoSave: boolean;
   theme: ThemePref;
+  /** keep music playing when the app is in the background / screen is off */
+  backgroundPlay: boolean;
 }
 
 export interface BatchState {
@@ -86,7 +88,7 @@ export const useStore = create<State>()(
       songs: [],
       pending: {},
       missing: {},
-      settings: { preferSynced: true, overwrite: false, autoSave: true, theme: 'system' },
+      settings: { preferSynced: true, overwrite: false, autoSave: true, theme: 'system', backgroundPlay: true },
       scanning: false,
       batch: emptyBatch,
       hydrated: false,
@@ -203,7 +205,12 @@ export const useStore = create<State>()(
       // older versions didn't store a route key per song
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<State>;
-        return { ...current, ...p, songs: (p.songs ?? []).map((s) => (s.key ? s : { ...s, key: songKey(s.id) })) };
+        return {
+          ...current,
+          ...p,
+          settings: { ...current.settings, ...p.settings },
+          songs: (p.songs ?? []).map((s) => (s.key ? s : { ...s, key: songKey(s.id) })),
+        };
       },
       partialize: ({ rootUri, rootName, songs, pending, missing, settings, lastScan }) => ({
         rootUri,
