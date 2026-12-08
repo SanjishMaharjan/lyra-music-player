@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { INSTRUMENTAL_LINE, isSyncedText } from '../../lib/lrc';
+import { songKey } from '../../lib/names';
 import { deleteLrc, readLrc } from '../../services/library';
 import { findCandidates, searchText, type Candidate } from '../../services/lrclib';
 import { pendingFrom, statusOf, useStore, type PendingLyrics } from '../../store';
@@ -15,10 +16,11 @@ import { radius, space, useTheme } from '../../ui/theme';
 type Selection = PendingLyrics & { key: string; source: 'saved' | 'match' | 'edited' };
 
 export default function SongScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id: key } = useLocalSearchParams<{ id: string }>();
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const song = useStore((s) => s.songs.find((x) => x.id === id));
+  const song = useStore((s) => s.songs.find((x) => songKey(x.id) === key));
+  const id = song?.id ?? '';
   const status = useStore((s) => (song ? statusOf(song, s) : 'unknown'));
   const pending = useStore((s) => s.pending[id]);
   const settings = useStore((s) => s.settings);
@@ -335,7 +337,7 @@ export default function SongScreen() {
                 variant="secondary"
                 icon="globe-outline"
                 label="Search web"
-                onPress={() => router.push({ pathname: '/web', params: { id: song.id, q: webQuery } })}
+                onPress={() => router.push({ pathname: '/web', params: { id: key, q: webQuery } })}
               />
               <Button style={{ flex: 1 }} variant="secondary" icon="clipboard-outline" label="Paste / type" onPress={() => setEditor('')} />
             </View>

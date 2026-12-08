@@ -5,6 +5,7 @@ import { FlatList, Pressable, RefreshControl, Text, TextInput, View } from 'reac
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
 import { normalize } from '../lib/match';
+import { songKey } from '../lib/names';
 import { pickMusicFolder, type Song } from '../services/library';
 import { statusOf, useStore } from '../store';
 import {
@@ -250,7 +251,8 @@ function BatchStats() {
   ];
   if (b.failed) items.push(['Errors', b.failed, t.muted]);
   return (
-    <View style={{ flexDirection: 'row', gap: space(4) }}>
+    <View style={{ gap: space(2) }}>
+    <View style={{ flexDirection: 'row', gap: space(4), flexWrap: 'wrap' }}>
       {items.map(([label, n, color]) => (
         <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
@@ -259,6 +261,12 @@ function BatchStats() {
           </Text>
         </View>
       ))}
+    </View>
+    {b.failed > 0 && b.lastError ? (
+      <Text style={{ color: t.muted, fontSize: 12.5 }}>
+        Last error: {b.lastError}. Songs with errors are tried again next time you tap Find.
+      </Text>
+    ) : null}
     </View>
   );
 }
@@ -269,7 +277,7 @@ function SongRow({ song }: { song: Song }) {
   const pending = useStore((s) => s.pending[song.id]);
   return (
     <Pressable
-      onPress={() => router.push({ pathname: '/song/[id]', params: { id: song.id } })}
+      onPress={() => router.push({ pathname: '/song/[id]', params: { id: songKey(song.id) } })}
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',

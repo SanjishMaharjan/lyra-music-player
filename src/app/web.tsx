@@ -10,6 +10,7 @@ type WebHandle = { goBack(): void; reload(): void; injectJavaScript(js: string):
 const WebView = RNWebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebHandle> }>;
 import { extractLyricsFromHtml } from '../lib/extract';
 import { isSyncedText } from '../lib/lrc';
+import { songKey } from '../lib/names';
 import { useStore } from '../store';
 import { Button, IconButton, Tag } from '../ui/components';
 import { radius, space, useTheme } from '../ui/theme';
@@ -26,7 +27,7 @@ export default function WebLyrics() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const web = useRef<WebHandle>(null);
-  const song = useStore((s) => s.songs.find((x) => x.id === id));
+  const song = useStore((s) => s.songs.find((x) => songKey(x.id) === id));
   const save = useStore((s) => s.save);
   const overwriteDefault = useStore((s) => s.settings.overwrite);
 

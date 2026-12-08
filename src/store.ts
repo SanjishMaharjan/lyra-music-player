@@ -31,6 +31,8 @@ export interface BatchState {
   review: number;
   missing: number;
   failed: number;
+  /** most recent failure reason, shown under the progress */
+  lastError?: string;
 }
 
 interface State {
@@ -125,31 +127,45 @@ export const useStore = create<State>()(
         const worker = async () => {
           while (i < targets.length && !token.cancelled) {
             const song = targets[i++];
+            let top: Candidate | undefined;
             try {
-              const cands = await findCandidates(song);
-              const top = cands[0];
-              const { settings } = get();
-              if (!top) {
-                set((st) => ({ missing: { ...st.missing, [song.id]: true } }));
-                bump('missing');
-              } else if (settings.autoSave && isConfident(song, top)) {
-                const p = pendingFrom(top, settings.preferSynced);
-                await get().save(song.id, p.text, { instrumental: p.instrumental });
-                bump('saved');
-              } else {
+              top = (await findCandidates(song))[0];
+            } catch (e) {
+              set((st) => ({ batch: { ...st.batch, lastError: (e as Error).message } }));
+              bump('failed');
+              bump('done');
+              continue;
+            }
+            const { settings } = get();
+            const found = top ? pendingFrom(top, settings.preferSynced) : null;
+            if (!top || !found) {
+              set((st) => ({ missing: { ...st.missing, [song.id]: true } }));
+              bump('missing');
+            } else {
+              let saved = false;
+              if (settings.autoSave && isConfident(song, top)) {
+                try {
+                  await get().save(song.id, found.text, { instrumental: found.instrumental });
+                  saved = true;
+                  bump('saved');
+                } catch (e) {
+                  // e.g. an .lrc appeared since the last scan — keep it for review instead of losing it
+                  set((st) => ({ batch: { ...st.batch, lastError: `Couldn’t save “${song.title}”: ${(e as Error).message}` } }));
+                }
+              }
+              if (!saved) {
                 set((st) => {
                   const { [song.id]: _, ...missing } = st.missing;
-                  return { pending: { ...st.pending, [song.id]: pendingFrom(top, settings.preferSynced) }, missing };
+                  return { pending: { ...st.pending, [song.id]: found }, missing };
                 });
                 bump('review');
               }
-            } catch {
-              bump('failed');
             }
             bump('done');
           }
         };
-        await Promise.all([worker(), worker(), worker(), worker()]);
+        // 2 at a time: kind to LRCLIB and to patchy mobile connections
+        await Promise.all([worker(), worker()]);
         set((st) => ({ batch: { ...st.batch, running: false } }));
       },
 

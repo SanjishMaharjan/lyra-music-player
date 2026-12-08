@@ -151,3 +151,20 @@ test('Devanagari titles survive normalization and utf8 decoding', async () => {
   assert.equal(normalize('सजनी (Live)'), 'सजनी');
   assert.ok(scoreMatch({ title: 'सजनी', artist: 'Arijit' }, { trackName: 'सजनी', artistName: 'Arijit' }) > 0.85);
 });
+
+test('songKey is URL-safe and stable for SAF uris', async () => {
+  const { songKey } = await import('../src/lib/names');
+  const a = 'content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2FA%20B.mp3';
+  const b = a.replace('A%20B', 'A%20C');
+  assert.match(songKey(a), /^[a-z0-9]+$/);
+  assert.equal(songKey(a), songKey(a));
+  assert.notEqual(songKey(a), songKey(b));
+});
+
+test('queryFor cleans tag titles and splits "Artist: Title" when artist is unknown', async () => {
+  const { queryFor } = await import('../src/lib/names');
+  assert.deepEqual(queryFor({ title: 'A LOT (Official Audio)', artist: 'John K' }), { title: 'A LOT', artist: 'John K' });
+  assert.deepEqual(queryFor({ title: 'Afterglow [Official Lyric Video]', artist: 'Ed Sheeran' }), { title: 'Afterglow', artist: 'Ed Sheeran' });
+  assert.deepEqual(queryFor({ title: 'Anson Seabra(Lyrics)', artist: 'X' }), { title: 'Anson Seabra', artist: 'X' });
+  assert.deepEqual(queryFor({ title: 'Alter Bridge: Open Your Eyes (Official Video)' }), { artist: 'Alter Bridge', title: 'Open Your Eyes' });
+});
