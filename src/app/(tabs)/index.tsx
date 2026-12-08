@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { normalize } from '../../lib/match';
+import { SORTS, ago, sortSongs } from '../../lib/sort';
 import { ADDED, MIX, recentlyAdded, useCollection } from '../../collections';
 import { useMusic } from '../../music';
 import { PlaylistArt } from '../../ui/PlaylistArt';
@@ -19,8 +20,8 @@ import { AccessPrompt } from '../../ui/AccessPrompt';
 import { Text, TextInput } from '../../ui/Text';
 import { F, radius, space, useTheme } from '../../ui/theme';
 
-type Sort = 'title' | 'artist' | 'folder';
 const ROW = 64;
+const EMPTY: Record<string, number> = {};
 
 export default function SongsTab() {
   const t = useTheme();
@@ -29,7 +30,13 @@ export default function SongsTab() {
   const scanning = useStore((s) => s.scanning);
   const lastScan = useStore((s) => s.lastScan);
   const scan = useStore((s) => s.scan);
-  const [sort, setSort] = useState<Sort>('title');
+  const sort = useStore((s) => s.settings.songSort);
+  const desc = useStore((s) => s.settings.songSortDesc);
+  const update = useStore((s) => s.updateSettings);
+  // play stats only matter for the play-based orders; avoid re-sorting on every song otherwise
+  const needsStats = sort === 'played' || sort === 'recent';
+  const playCounts = useMusic((s) => (needsStats ? s.playCounts : EMPTY));
+  const lastPlayed = useMusic((s) => (needsStats ? s.lastPlayed : EMPTY));
   const [query, setQuery] = useState('');
   const [menuFor, setMenuFor] = useState<Song | null>(null);
   const q = normalize(useDeferredValue(query));
@@ -44,11 +51,7 @@ export default function SongsTab() {
     [songs],
   );
 
-  const sorted = useMemo(() => {
-    const key = (s: Song) =>
-      sort === 'artist' ? `${s.artist ?? '￿'}\u0000${s.title}` : sort === 'folder' ? `${s.folderName}\u0000${s.title}` : s.title;
-    return [...songs].sort((a, b) => key(a).localeCompare(key(b), undefined, { sensitivity: 'base' }));
-  }, [songs, sort]);
+  const sorted = useMemo(() => sortSongs(songs, sort, desc, { playCounts, lastPlayed }), [songs, sort, desc, playCounts, lastPlayed]);
 
   const visible = useMemo(() => (q ? sorted.filter((s) => searchIndex.get(s.id)!.includes(q)) : sorted), [sorted, q, searchIndex]);
 
@@ -105,10 +108,19 @@ export default function SongsTab() {
         {!!query && <IconButton icon="close-circle" size={18} label="Clear search" tint={t.muted} onPress={() => setQuery('')} />}
       </View>
 
-      <View style={{ flexDirection: 'row', gap: space(2) }}>
-        <Chip label="Title" active={sort === 'title'} onPress={() => setSort('title')} />
-        <Chip label="Artist" active={sort === 'artist'} onPress={() => setSort('artist')} />
-        <Chip label="Folder" active={sort === 'folder'} onPress={() => setSort('folder')} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ gap: space(2) }}>
+          {SORTS.map((o) => (
+            <Chip key={o.key} label={o.label} active={sort === o.key} onPress={() => update({ songSort: o.key, songSortDesc: sort === o.key ? desc : o.desc })} />
+          ))}
+        </ScrollView>
+        <Pressable
+          onPress={() => update({ songSortDesc: !desc })}
+          accessibilityLabel={desc ? 'Sorted descending. Switch to ascending' : 'Sorted ascending. Switch to descending'}
+          style={({ pressed }) => ({ width: 40, height: 36, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? t.raised : t.surface })}
+        >
+          <Ionicons name={desc ? 'arrow-down' : 'arrow-up'} size={18} color={t.text} />
+        </Pressable>
       </View>
     </View>
   );
@@ -150,15 +162,10 @@ const SongRow = memo(function SongRow({ song, onPlay, onMenu }: { song: Song; on
       onPress={() => onPlay(song)}
       onLongPress={() => onMenu(song)}
       delayLongPress={300}
-      style={({ pressed }) => ({
-        height: ROW,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: space(3),
-        paddingHorizontal: space(1.5),
-        borderRadius: radius.md,
-        backgroundColor: pressed ? t.surface : 'transparent',
-      })}
+      // native ripple: instant touch feedback without a JS re-render
+      android_ripple={{ color: t.raised, foreground: false }}
+      unstable_pressDelay={0}
+      style={{ height: ROW, flexDirection: 'row', alignItems: 'center', gap: space(3), paddingHorizontal: space(1.5), borderRadius: radius.md, overflow: 'hidden' }}
     >
       <View>
         <Artwork song={song} size={48} radius={10} />
@@ -179,7 +186,7 @@ const SongRow = memo(function SongRow({ song, onPlay, onMenu }: { song: Song; on
           </Text>
         </View>
       </View>
-      <Text style={{ color: t.faint, fontSize: 12.5, fontVariant: ['tabular-nums'] }}>{formatDuration(song.duration)}</Text>
+      <SortMeta song={song} />
       <IconButton icon="ellipsis-vertical" size={18} tint={t.faint} label={`More options for ${song.title}`} onPress={() => onMenu(song)} />
     </Pressable>
   );
@@ -267,3 +274,26 @@ function ForYou() {
     </View>
   );
 }
+
+/** Right-hand detail that matches the current order: plays, last played, date added, or length. */
+const SortMeta = memo(function SortMeta({ song }: { song: Song }) {
+  const t = useTheme();
+  const sort = useStore((s) => s.settings.songSort);
+  const plays = useMusic((s) => (sort === 'played' ? (s.playCounts[song.id] ?? 0) : 0));
+  const last = useMusic((s) => (sort === 'recent' ? s.lastPlayed[song.id] : undefined));
+  const text =
+    sort === 'played'
+      ? plays
+        ? `${plays} play${plays === 1 ? '' : 's'}`
+        : ''
+      : sort === 'recent'
+        ? last
+          ? ago(last)
+          : ''
+        : sort === 'added'
+          ? song.addedAt
+            ? ago(song.addedAt)
+            : ''
+          : formatDuration(song.duration);
+  return <Text style={{ color: t.faint, fontSize: 12.5, fontVariant: ['tabular-nums'] }}>{text}</Text>;
+});

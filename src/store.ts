@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { isSyncedText, toLrc } from './lib/lrc';
 import { isConfident } from './lib/match';
+import type { SongSort } from './lib/sort';
 import { migrateSongId, songKey } from './lib/names';
 import { debouncedStorage } from './services/storage';
 import { saveLrc, scanLibrary, type Root, type ScanProgress, type Song, type LyricsStatus } from './services/library';
@@ -32,6 +33,9 @@ export interface Settings {
   wholePhone: boolean;
   /** hide clips shorter than this many seconds (ringtones, voice notes) */
   minDuration: number;
+  /** how the Songs list is ordered */
+  songSort: SongSort;
+  songSortDesc: boolean;
 }
 
 export interface BatchState {
@@ -117,6 +121,8 @@ export const useStore = create<State>()(
         crossfade: 6,
         wholePhone: true,
         minDuration: 30,
+        songSort: 'title',
+        songSortDesc: false,
       },
       scanning: false,
       batch: emptyBatch,

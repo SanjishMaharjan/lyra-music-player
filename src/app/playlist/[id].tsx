@@ -222,7 +222,8 @@ const Row = memo(function Row({
     <Pressable
       onPress={editing ? undefined : onPlay}
       onLongPress={editing ? undefined : onMenu}
-      style={({ pressed }) => ({ height: 62, flexDirection: 'row', alignItems: 'center', gap: space(3), borderRadius: radius.md, backgroundColor: pressed && !editing ? t.surface : 'transparent' })}
+      android_ripple={editing ? undefined : { color: t.raised }}
+      style={{ height: 62, flexDirection: 'row', alignItems: 'center', gap: space(3), borderRadius: radius.md, overflow: 'hidden' }}
     >
       <View>
         <Artwork song={song} size={46} radius={9} />

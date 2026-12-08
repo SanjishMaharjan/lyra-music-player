@@ -297,3 +297,25 @@ test('daily mix is stable within a day, changes across days, favours liked, limi
   }
   assert.ok(Math.max(...perArtist.values()) <= 3);
 });
+
+test('sortSongs: each order, direction, missing values last, alphabetical ties', async () => {
+  const { sortSongs, ago } = await import('../src/lib/sort');
+  const songs = [
+    { id: 'a', title: 'Banana', artist: 'Zed', duration: 200, addedAt: 3 },
+    { id: 'b', title: 'apple', artist: 'Amy', duration: 100, addedAt: 9 },
+    { id: 'c', title: 'Cherry', duration: 300 },
+    { id: 'd', title: 'Track 10', artist: 'Amy', addedAt: 5 },
+    { id: 'e', title: 'Track 2', artist: 'Amy', addedAt: 5 },
+  ];
+  const stats = { playCounts: { a: 5, c: 9, e: 1 }, lastPlayed: { a: 100, e: 300 } };
+  const ids = (by: any, desc = false) => sortSongs(songs, by, desc, stats).map((s) => s.id).join('');
+  assert.equal(ids('title'), 'baced', 'case-insensitive, numeric-aware');
+  assert.equal(ids('title', true), 'decab');
+  assert.equal(ids('artist'), 'bedac', 'Amy songs by title, unknown artist last');
+  assert.equal(ids('added', true), 'bedac', 'newest first, never-dated last');
+  assert.equal(ids('played', true), 'caebd');
+  assert.equal(ids('recent', true), 'eabcd');
+  assert.equal(ids('duration', true), 'cabed');
+  assert.equal(ago(0, 90 * 60000), '2 h ago');
+  assert.equal(ago(0, 30 * 3600000), 'yesterday');
+});

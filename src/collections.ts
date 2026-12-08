@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { dailyMix } from './lib/mix';
+import { dailyMix, dayKey } from './lib/mix';
 import { LIKED, RECENT, useMusic } from './music';
 import type { Song } from './services/library';
 import { useStore } from './store';
@@ -33,12 +33,23 @@ export function genresOf(songs: Song[]): { name: string; songs: Song[] }[] {
     .sort((a, b) => (a.name === UNKNOWN_GENRE ? 1 : b.name === UNKNOWN_GENRE ? -1 : b.songs.length - a.songs.length));
 }
 
+// Today's mix is fixed for the day: computed once per day (or when the library changes), so
+// playing songs doesn't reshuffle it and doesn't cost work on every track change.
+let mixCache: { day: string; songs: Song[]; list: Song[] } | null = null;
+export function todaysMix(songs: Song[]): Song[] {
+  const day = dayKey(new Date());
+  if (mixCache && mixCache.day === day && mixCache.songs === songs) return mixCache.list;
+  const { liked, playCounts, recent } = useMusic.getState();
+  const list = dailyMix(songs, { liked, playCounts, recent }, new Date());
+  mixCache = { day, songs, list };
+  return list;
+}
+
 /** Resolve any list (playlist, liked, recent, genre, recently added, today's mix) to songs. */
 export function useCollection(id: string): { kind: CollectionKind; name: string; songs: Song[]; ids: string[]; editable: boolean } {
   const songs = useStore((s) => s.songs);
   const liked = useMusic((s) => s.liked);
   const recent = useMusic((s) => s.recent);
-  const playCounts = useMusic((s) => s.playCounts);
   const playlist = useMusic((s) => s.playlists.find((p) => p.id === id));
   return useMemo(() => {
     const byId = new Map(songs.map((s) => [s.id, s]));
@@ -50,7 +61,7 @@ export function useCollection(id: string): { kind: CollectionKind; name: string;
       return { kind: 'added' as const, name: 'Recently added', songs: list, ids: list.map((s) => s.id), editable: false };
     }
     if (id === MIX) {
-      const list = dailyMix(songs, { liked, playCounts, recent }, new Date());
+      const list = todaysMix(songs);
       return { kind: 'mix' as const, name: 'Today’s mix', songs: list, ids: list.map((s) => s.id), editable: false };
     }
     if (id.startsWith('genre:')) {
@@ -60,5 +71,5 @@ export function useCollection(id: string): { kind: CollectionKind; name: string;
     }
     const ids = playlist?.songIds ?? [];
     return { kind: 'user' as const, name: playlist?.name ?? '', songs: resolve(ids), ids, editable: true };
-  }, [id, songs, liked, recent, playCounts, playlist]);
+  }, [id, songs, liked, recent, playlist]);
 }

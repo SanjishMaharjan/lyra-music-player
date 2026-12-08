@@ -56,8 +56,18 @@ let lockScreenDeck = -1;
 
 const deck = () => decks?.[active] ?? null;
 
-const songById = (id: string | undefined): Song | undefined =>
-  id ? useStore.getState().songs.find((s) => s.id === id) : undefined;
+// id → song map, rebuilt only when the library array changes (lookups used to scan every song)
+let indexFor: Song[] | null = null;
+let songIndex = new Map<string, Song>();
+const songById = (id: string | undefined): Song | undefined => {
+  if (!id) return undefined;
+  const songs = useStore.getState().songs;
+  if (songs !== indexFor) {
+    songIndex = new Map(songs.map((s) => [s.id, s]));
+    indexFor = songs;
+  }
+  return songIndex.get(id);
+};
 
 export const currentSong = (st: PlayerState = usePlayer.getState()) => songById(st.queue[st.index]);
 
@@ -73,34 +83,63 @@ function shuffled<T>(a: T[]): T[] {
   return b;
 }
 
-async function ensureDecks(): Promise<[AudioPlaylist, AudioPlaylist]> {
-  if (decks) return decks;
-  await applyAudioMode();
-  const make = (n: number) => {
-    const pl = createAudioPlaylist({ sources: [], updateInterval: 250, loop: LOOP[usePlayer.getState().repeat] });
-    pl.addListener('playlistStatusUpdate', (s) => {
-      if (n !== active) return;
-      usePlayer.setState({
-        playing: s.playing,
-        buffering: s.isBuffering,
-        position: s.currentTime,
-        duration: s.duration,
-        index: s.currentIndex >= 0 ? s.currentIndex : usePlayer.getState().index,
-      });
-      maybeStartFade(s.currentIndex, s.currentTime, s.duration, s.playing);
+let audioModeSet = false;
+
+/** Create one deck already holding `ids` — a single native call instead of one per song. */
+function makeDeck(n: number, ids: string[]): AudioPlaylist {
+  const pl = createAudioPlaylist({ sources: ids.map(src), updateInterval: 250, loop: LOOP[usePlayer.getState().repeat] });
+  pl.addListener('playlistStatusUpdate', (s) => {
+    if (!decks || decks[n] !== pl || n !== active) return;
+    usePlayer.setState({
+      playing: s.playing,
+      buffering: s.isBuffering,
+      position: s.currentTime,
+      duration: s.duration,
+      index: s.currentIndex >= 0 ? s.currentIndex : usePlayer.getState().index,
     });
-    pl.addListener('trackChanged', ({ currentIndex }) => {
-      if (n !== active) {
-        // the outgoing deck ran past its song before the fade finished — silence it
-        if (fade && fade.out === n) pl.pause();
-        return;
-      }
-      onTrackStarted(currentIndex);
-    });
-    return pl;
-  };
-  decks = [make(0), make(1)];
-  return decks;
+    maybeStartFade(s.currentIndex, s.currentTime, s.duration, s.playing);
+  });
+  pl.addListener('trackChanged', ({ currentIndex }) => {
+    if (!decks || decks[n] !== pl) return;
+    if (n !== active) {
+      // the outgoing deck ran past its song before the fade finished — silence it
+      if (fade && fade.out === n) pl.pause();
+      return;
+    }
+    onTrackStarted(currentIndex);
+  });
+  return pl;
+}
+
+function dispose(pl: AudioPlaylist | undefined) {
+  if (!pl) return;
+  try {
+    pl.pause();
+    pl.setActiveForLockScreen(false);
+  } catch {}
+  try {
+    pl.destroy();
+  } catch {}
+}
+
+/**
+ * Replace both decks with the new queue. The active deck is built first so playback can start
+ * right away; the second (only needed for crossfades) is built a moment later.
+ */
+let spareTimer: ReturnType<typeof setTimeout> | null = null;
+function rebuild(ids: string[]): AudioPlaylist {
+  if (spareTimer) clearTimeout(spareTimer);
+  dispose(decks?.[0]);
+  dispose(decks?.[1]);
+  active = 0;
+  lockScreenDeck = -1;
+  const main = makeDeck(0, ids);
+  decks = [main, main]; // spare filled in below
+  spareTimer = setTimeout(() => {
+    if (!decks || decks[0] !== main) return;
+    decks = [main, makeDeck(1, usePlayer.getState().queue)];
+  }, 600);
+  return main;
 }
 
 function onTrackStarted(index: number) {
@@ -133,7 +172,7 @@ function maybeStartFade(index: number, time: number, duration: number, playing: 
 }
 
 function startFade(nextIdx: number, secs: number) {
-  if (!decks) return;
+  if (!decks || decks[0] === decks[1]) return;
   const out = active;
   const inc = 1 - active;
   const outDeck = decks[out];
@@ -211,26 +250,16 @@ async function refreshLockScreen() {
 }
 
 function eachDeck(fn: (pl: AudioPlaylist) => void) {
-  for (const d of decks ?? []) {
+  for (const d of new Set(decks ?? [])) {
     try {
       fn(d);
     } catch {}
   }
 }
 
-function load(ids: string[]) {
-  eachDeck((pl) => {
-    pl.pause();
-    pl.volume = 1;
-    pl.clear();
-    for (const id of ids) pl.add(src(id));
-  });
-}
-
 /** Replace the queue with `songs` and start at `start`. */
 export async function playSongs(songs: Song[], start: number, source = 'Songs') {
   if (!songs.length) return;
-  await ensureDecks();
   cancelFade();
   const ids = songs.map((s) => s.id);
   const { shuffle } = usePlayer.getState();
@@ -241,9 +270,15 @@ export async function playSongs(songs: Song[], start: number, source = 'Songs') 
     queue = [first, ...shuffled(ids.filter((_, i) => i !== start))];
     index = 0;
   }
-  usePlayer.setState({ queue, baseQueue: ids, index, position: 0, source });
-  load(queue);
-  const d = deck()!;
+  // the tapped row lights up immediately; audio starts on the next frame
+  usePlayer.setState({ queue, baseQueue: ids, index, position: 0, duration: 0, source, playing: true });
+  await new Promise((r) => requestAnimationFrame(r));
+  if (usePlayer.getState().queue !== queue) return; // another tap replaced this one
+  if (!audioModeSet) {
+    audioModeSet = true;
+    applyAudioMode();
+  }
+  const d = rebuild(queue);
   d.skipTo(index);
   d.play();
   useMusic.getState().markPlayed(queue[index]);
@@ -308,7 +343,7 @@ export function cycleRepeat() {
   eachDeck((pl) => (pl.loop = LOOP[repeat]));
 }
 
-/** Turn shuffle on/off without interrupting the current song. */
+/** Turn shuffle on/off, keeping the current song playing from where it is. */
 export function toggleShuffle() {
   const st = usePlayer.getState();
   const shuffle = !st.shuffle;
@@ -317,13 +352,15 @@ export function toggleShuffle() {
   cancelFade();
   const rest = shuffle ? shuffled(st.queue.filter((id) => id !== current)) : st.baseQueue.slice(st.baseQueue.indexOf(current) + 1);
   const before = shuffle ? [] : st.baseQueue.slice(0, Math.max(0, st.baseQueue.indexOf(current)));
-  eachDeck((pl) => {
-    // keep the playing track, rebuild around it
-    for (let i = st.queue.length - 1; i >= 0; i--) if (i !== st.index) pl.remove(i);
-    before.forEach((id, i) => pl.insert(src(id), i));
-    rest.forEach((id) => pl.add(src(id)));
-  });
-  usePlayer.setState({ shuffle, queue: [...before, current, ...rest], index: before.length });
+  const queue = [...before, current, ...rest];
+  const wasPlaying = deck()?.playing ?? st.playing;
+  const at = st.position;
+  usePlayer.setState({ shuffle, queue, index: before.length });
+  const d = rebuild(queue);
+  d.skipTo(before.length);
+  d.seekTo(at).catch(() => {});
+  if (wasPlaying) d.play();
+  refreshLockScreen();
 }
 
 export function playNext(song: Song) {
@@ -371,7 +408,7 @@ let lastBackground = useStore.getState().settings.backgroundPlay;
 useStore.subscribe((s) => {
   if (s.settings.backgroundPlay !== lastBackground) {
     lastBackground = s.settings.backgroundPlay;
-    if (decks) applyAudioMode();
+    if (audioModeSet) applyAudioMode();
   }
 });
 

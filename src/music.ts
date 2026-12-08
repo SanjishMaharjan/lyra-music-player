@@ -21,8 +21,10 @@ interface MusicState {
   playlists: Playlist[];
   liked: string[];
   recent: string[];
-  /** song id → times played (for suggestions) */
+  /** song id → times played (for suggestions and sorting) */
   playCounts: Record<string, number>;
+  /** song id → when it was last played (ms) */
+  lastPlayed: Record<string, number>;
   createPlaylist(name: string, songIds?: string[]): string;
   renamePlaylist(id: string, name: string): void;
   deletePlaylist(id: string): void;
@@ -43,6 +45,7 @@ export const useMusic = create<MusicState>()(
       liked: [],
       recent: [],
       playCounts: {},
+      lastPlayed: {},
 
       createPlaylist(name, songIds = []) {
         const id = newId();
@@ -89,6 +92,7 @@ export const useMusic = create<MusicState>()(
         set((s) => ({
           recent: [songId, ...s.recent.filter((x) => x !== songId)].slice(0, RECENT_MAX),
           playCounts: { ...s.playCounts, [songId]: (s.playCounts[songId] ?? 0) + 1 },
+          lastPlayed: { ...s.lastPlayed, [songId]: Date.now() },
         }));
       },
       clearRecent() {
@@ -109,6 +113,7 @@ export const useMusic = create<MusicState>()(
           recent: m(p.recent),
           playlists: (p.playlists ?? []).map((pl) => ({ ...pl, songIds: m(pl.songIds) })),
           playCounts: Object.fromEntries(Object.entries(p.playCounts ?? {}).map(([k, v]) => [migrateSongId(k), v])),
+          lastPlayed: Object.fromEntries(Object.entries(p.lastPlayed ?? {}).map(([k, v]) => [migrateSongId(k), v])),
         };
       },
     },
