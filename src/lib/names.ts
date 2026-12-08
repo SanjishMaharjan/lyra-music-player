@@ -81,3 +81,68 @@ export function queryFor(song: { title: string; artist?: string }): { title: str
   if (m) return { artist: m[1].trim(), title: cleanTitle(m[2]) };
   return { title };
 }
+
+// ---------- Android storage paths ----------
+const EXT_STORAGE = 'content://com.android.externalstorage.documents';
+
+/** "primary:Music/a.mp3" → "/storage/emulated/0/Music/a.mp3"; "1A2B-3C4D:x" → "/storage/1A2B-3C4D/x" */
+export function docIdToPath(docId: string): string | null {
+  const i = docId.indexOf(':');
+  if (i < 0) return null;
+  const vol = docId.slice(0, i);
+  const rel = docId.slice(i + 1).replace(/^\/+/, '');
+  const base = vol === 'primary' ? '/storage/emulated/0' : `/storage/${vol}`;
+  return rel ? `${base}/${rel}` : base;
+}
+
+/** Document id inside a SAF uri (…/document/<id> wins over …/tree/<id>). */
+export function safDocId(uri: string): string | null {
+  const m = /\/document\/([^/]+)$/.exec(uri) ?? /\/tree\/([^/]+)$/.exec(uri);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
+}
+
+export function isSafUri(uri: string): boolean {
+  return uri.startsWith(EXT_STORAGE);
+}
+
+/** file:// uri for an absolute path, each segment percent-encoded. */
+export function pathToFileUri(path: string): string {
+  return 'file://' + path.split('/').map(encodeURIComponent).join('/');
+}
+
+/** Absolute path from a file:// uri (decoded). */
+export function fileUriToPath(uri: string): string {
+  const raw = uri.replace(/^file:\/\//, '');
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/** Absolute path for a SAF document uri on external storage. */
+export function safUriToPath(uri: string): string | null {
+  const id = safDocId(uri);
+  return id ? docIdToPath(id) : null;
+}
+
+/**
+ * Song ids are file:// uris since 1.4 (whole-phone library). Older versions stored SAF uris;
+ * convert them so playlists, likes and found lyrics carry over.
+ */
+export function migrateSongId(id: string): string {
+  if (!isSafUri(id)) return id;
+  const path = safUriToPath(id);
+  return path ? pathToFileUri(path) : id;
+}
+
+/** Folder part of an absolute path. */
+export function dirOf(path: string): string {
+  const i = path.lastIndexOf('/');
+  return i > 0 ? path.slice(0, i) : '/';
+}

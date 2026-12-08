@@ -1,10 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { FlatList, Modal, Pressable, RefreshControl, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { normalize } from '../../lib/match';
+import { ADDED, MIX, recentlyAdded, useCollection } from '../../collections';
 import { useMusic } from '../../music';
+import { PlaylistArt } from '../../ui/PlaylistArt';
 import { addToQueue, playNext, playSongs, shuffleAll, usePlayer } from '../../player';
 import { openAddToPlaylist, toast } from '../../ui/overlays';
 import type { Song } from '../../services/library';
@@ -12,6 +14,8 @@ import { useStore } from '../../store';
 import { Artwork } from '../../ui/Artwork';
 import { Button, Chip, EmptyState, IconButton, formatDuration, type IconName } from '../../ui/components';
 import { Equalizer } from '../../ui/Equalizer';
+import { ScanBanner } from '../../ui/ScanBanner';
+import { AccessPrompt } from '../../ui/AccessPrompt';
 import { Text, TextInput } from '../../ui/Text';
 import { F, radius, space, useTheme } from '../../ui/theme';
 
@@ -23,7 +27,6 @@ export default function SongsTab() {
   const insets = useSafeAreaInsets();
   const songs = useStore((s) => s.songs);
   const scanning = useStore((s) => s.scanning);
-  const scanCount = useStore((s) => s.scanProgress?.songs ?? 0);
   const lastScan = useStore((s) => s.lastScan);
   const scan = useStore((s) => s.scan);
   const [sort, setSort] = useState<Sort>('title');
@@ -57,11 +60,23 @@ export default function SongsTab() {
         <View style={{ flex: 1 }}>
           <Text style={{ color: t.text, fontSize: 34, fontFamily: F[800], letterSpacing: -1 }}>Songs</Text>
           <Text style={{ color: t.muted, fontSize: 14 }}>
-            {scanning ? `Scanning… ${scanCount} found` : `${songs.length} in ${useStore.getState().rootName ?? 'your folder'}`}
+            {songs.length} songs
           </Text>
         </View>
+        {scanning ? (
+          <View style={{ width: 42, height: 42, alignItems: 'center', justifyContent: 'center' }}>
+            <ActivityIndicator color={t.accent} />
+          </View>
+        ) : (
+          <IconButton icon="refresh" label="Rescan music" onPress={scan} />
+        )}
         <IconButton icon="settings-outline" label="Settings" onPress={() => router.push('/settings')} />
       </View>
+
+      <ScanBanner />
+      <AccessPrompt />
+
+      <ForYou />
 
       <View style={{ flexDirection: 'row', gap: space(2.5) }}>
         <Button style={{ flex: 1 }} label="Shuffle" icon="shuffle" disabled={!visible.length} onPress={() => shuffleAll(visible, q ? 'Search' : 'Songs')} />
@@ -109,12 +124,11 @@ export default function SongsTab() {
           scanning ? undefined : songs.length ? (
             <EmptyState icon="search" title="No matches" body={`Nothing in your library matches “${query}”.`} />
           ) : (
-            <EmptyState icon="musical-note" title="No songs in this folder" body="Choose the folder that holds your music in Settings." />
+            <EmptyState icon="musical-note" title="No songs found yet" body="Allow access to your music, or add the folder your songs are in, from Settings." />
           )
         }
         getItemLayout={(_, i) => ({ length: ROW, offset: ROW * i, index: i })}
         contentContainerStyle={{ paddingTop: insets.top + space(4), paddingBottom: space(4), paddingHorizontal: space(3) }}
-        refreshControl={<RefreshControl refreshing={false} onRefresh={scan} tintColor={t.accent} colors={[t.accent]} />}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         initialNumToRender={14}
@@ -182,6 +196,7 @@ function SongMenu({ song, onClose }: { song: Song | null; onClose: () => void })
         ['list-outline', 'Add to queue', () => (addToQueue(song), toast('Added to queue'))],
         ['add-circle-outline', 'Add to playlist', () => openAddToPlaylist([song.id])],
         [liked ? 'heart' : 'heart-outline', liked ? 'Remove from liked songs' : 'Like', () => (toggleLike(song.id), toast(liked ? 'Removed from liked songs' : 'Added to liked songs', liked ? 'heart-dislike' : 'heart'))],
+        ['create-outline', 'Edit song info', () => router.push({ pathname: '/edit/[id]', params: { id: song.key } })],
         [song.lrcUri ? 'text-outline' : 'search-outline', song.lrcUri ? 'View or change lyrics' : 'Find lyrics', () => router.push({ pathname: '/song/[id]', params: { id: song.key } })],
       ]
     : [];
@@ -218,5 +233,37 @@ function SongMenu({ song, onClose }: { song: Song | null; onClose: () => void })
         </Pressable>
       </Pressable>
     </Modal>
+  );
+}
+
+/** Today's mix + Recently added, side by side at the top of Songs. */
+function ForYou() {
+  const t = useTheme();
+  const mix = useCollection(MIX);
+  const songs = useStore((s) => s.songs);
+  const added = useMemo(() => recentlyAdded(songs), [songs]);
+  if (songs.length < 8) return null;
+  const card = (id: string, kind: 'mix' | 'added', title: string, sub: string, list: Song[]) => (
+    <Pressable
+      key={id}
+      onPress={() => router.push({ pathname: '/playlist/[id]', params: { id } })}
+      style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space(3), padding: space(2), borderRadius: radius.md, backgroundColor: pressed ? t.raised : t.surface })}
+    >
+      <PlaylistArt kind={kind} songs={list} size={54} />
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: t.text, fontFamily: F[700], fontSize: 14.5 }} numberOfLines={1}>
+          {title}
+        </Text>
+        <Text style={{ color: t.muted, fontSize: 12.5 }} numberOfLines={1}>
+          {sub}
+        </Text>
+      </View>
+    </Pressable>
+  );
+  return (
+    <View style={{ flexDirection: 'row', gap: space(2.5) }}>
+      {card(MIX, 'mix', 'Today’s mix', `${mix.songs.length} picks for you`, mix.songs)}
+      {added.length > 0 && card(ADDED, 'added', 'Recently added', `${added.length} new`, added)}
+    </View>
   );
 }

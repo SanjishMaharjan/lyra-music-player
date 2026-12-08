@@ -35,6 +35,7 @@ export default function RootLayout() {
           <Stack.Screen name="player" options={{ animation: 'slide_from_bottom', gestureEnabled: true, gestureDirection: 'vertical' }} />
           <Stack.Screen name="settings" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="playlist/add" options={{ animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="edit/[id]" options={{ animation: 'slide_from_bottom' }} />
         </Stack>
       ) : (
         <View style={{ flex: 1, backgroundColor: t.bg, alignItems: 'center', justifyContent: 'center' }}>

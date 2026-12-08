@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, FlatList, Modal, PanResponder, Pressable, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, FlatList, Linking, Modal, PanResponder, Pressable, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMusic } from '../music';
 import { cycleRepeat, next, previous, removeFromQueue, seekTo, setSleepTimer, skipTo, toggleShuffle, togglePlay, usePlayer } from '../player';
@@ -144,6 +144,15 @@ export default function NowPlaying() {
         <SheetItem icon="add-circle-outline" label="Add to playlist" onPress={() => (setMoreOpen(false), openAddToPlaylist([song.id]))} />
         <SheetItem icon="list" label="Up next" onPress={() => (setMoreOpen(false), setQueueOpen(true))} />
         <SheetItem icon="moon-outline" label="Sleep timer" onPress={() => (setMoreOpen(false), setSleepOpen(true))} />
+        <SheetItem icon="create-outline" label="Edit song info" onPress={() => (setMoreOpen(false), router.push({ pathname: '/edit/[id]', params: { id: song.key } }))} />
+        <SheetItem
+          icon="logo-youtube"
+          label="Open in YouTube Music"
+          onPress={() => {
+            setMoreOpen(false);
+            Linking.openURL(`https://music.youtube.com/search?q=${encodeURIComponent(`${song.title} ${song.artist ?? ''}`.trim())}`);
+          }}
+        />
         <SheetItem
           icon="text-outline"
           label={song.lrcUri ? 'Change lyrics' : 'Find lyrics'}

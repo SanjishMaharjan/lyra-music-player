@@ -2,12 +2,14 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { isSyncedText, toLrc } from './lib/lrc';
 import { isConfident } from './lib/match';
-import { songKey } from './lib/names';
+import { migrateSongId, songKey } from './lib/names';
 import { debouncedStorage } from './services/storage';
-import { saveLrc, scanLibrary, type ScanProgress, type Song, type LyricsStatus } from './services/library';
+import { saveLrc, scanLibrary, type Root, type ScanProgress, type Song, type LyricsStatus } from './services/library';
 import { findCandidates, lyricsText, type Candidate } from './services/lrclib';
 
 export type ThemePref = 'system' | 'light' | 'dark';
+
+export type SongOverride = Partial<Pick<Song, 'title' | 'artist' | 'album' | 'genre'>>;
 
 export interface PendingLyrics {
   text: string; // lrc body or plain text
@@ -24,6 +26,12 @@ export interface Settings {
   theme: ThemePref;
   /** keep music playing when the app is in the background / screen is off */
   backgroundPlay: boolean;
+  /** seconds of overlap between songs; 0 = off */
+  crossfade: number;
+  /** include every song Android knows about, not just granted folders */
+  wholePhone: boolean;
+  /** hide clips shorter than this many seconds (ringtones, voice notes) */
+  minDuration: number;
 }
 
 export interface BatchState {
@@ -39,8 +47,12 @@ export interface BatchState {
 }
 
 interface State {
-  rootUri?: string;
-  rootName?: string;
+  /** folders granted through the system picker (for .lrc files and editing) */
+  roots: Root[];
+  /** set once the person finished the welcome screen */
+  onboarded: boolean;
+  /** song info edits kept inside Lyra (for files Lyra can't write into) */
+  overrides: Record<string, SongOverride>;
   songs: Song[];
   pending: Record<string, PendingLyrics>;
   missing: Record<string, true>;
@@ -52,8 +64,13 @@ interface State {
   batch: BatchState;
   hydrated: boolean;
 
-  setRoot(uri: string, name: string): void;
+  addRoot(root: Root): void;
+  removeRoot(uri: string): void;
+  finishOnboarding(): void;
   scan(): Promise<void>;
+  /** replace one song's info after an edit */
+  patchSong(id: string, patch: Partial<Song>): void;
+  setOverride(id: string, o: SongOverride | null): void;
   updateSettings(p: Partial<Settings>): void;
   findAll(): Promise<void>;
   cancelBatch(): void;
@@ -88,22 +105,59 @@ export const useStore = create<State>()(
       songs: [],
       pending: {},
       missing: {},
-      settings: { preferSynced: true, overwrite: false, autoSave: true, theme: 'system', backgroundPlay: true },
+      roots: [],
+      onboarded: false,
+      overrides: {},
+      settings: {
+        preferSynced: true,
+        overwrite: false,
+        autoSave: true,
+        theme: 'system',
+        backgroundPlay: true,
+        crossfade: 6,
+        wholePhone: true,
+        minDuration: 30,
+      },
       scanning: false,
       batch: emptyBatch,
       hydrated: false,
 
-      setRoot(uri, name) {
-        set({ rootUri: uri, rootName: name, songs: [], pending: {}, missing: {} });
+      addRoot(root) {
+        if (get().roots.some((r) => r.uri === root.uri)) return;
+        set({ roots: [...get().roots, root] });
+      },
+
+      removeRoot(uri) {
+        set({ roots: get().roots.filter((r) => r.uri !== uri) });
+      },
+
+      finishOnboarding() {
+        set({ onboarded: true });
       },
 
       async scan() {
-        const { rootUri, songs } = get();
-        if (!rootUri || get().scanning) return;
-        set({ scanning: true, scanProgress: { folders: 0, songs: 0 } });
+        if (get().scanning) return;
+        const { roots, songs, settings } = get();
+        set({ scanning: true, scanProgress: { phase: 'folders', done: 0, total: 0 } });
+        let lastUpdate = 0;
         try {
           const known = new Map(songs.map((s) => [s.id, s]));
-          const result = await scanLibrary(rootUri, known, (p) => set({ scanProgress: p }));
+          const result = await scanLibrary({
+            roots,
+            usePhone: settings.wholePhone,
+            minDuration: settings.minDuration,
+            known,
+            // throttle progress so the list doesn't re-render for every file
+            onProgress: (p) => {
+              const now = Date.now();
+              if (now - lastUpdate > 250) {
+                lastUpdate = now;
+                set({ scanProgress: p });
+              }
+            },
+          });
+          const ov = get().overrides;
+          for (let i = 0; i < result.length; i++) if (ov[result[i].id]) result[i] = { ...result[i], ...ov[result[i].id] };
           result.sort((a, b) => a.title.localeCompare(b.title));
           const ids = new Set(result.map((s) => s.id));
           const keep = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).filter(([k]) => ids.has(k)));
@@ -111,6 +165,17 @@ export const useStore = create<State>()(
         } finally {
           set({ scanning: false, scanProgress: undefined });
         }
+      },
+
+      patchSong(id, patch) {
+        set((st) => ({ songs: st.songs.map((s) => (s.id === id ? { ...s, ...patch } : s)) }));
+      },
+
+      setOverride(id, o) {
+        set((st) => {
+          const { [id]: _, ...rest } = st.overrides;
+          return { overrides: o ? { ...rest, [id]: o } : rest };
+        });
       },
 
       updateSettings(p) {
@@ -183,11 +248,11 @@ export const useStore = create<State>()(
           { title: song.title, artist: song.artist, album: song.album, duration: song.duration },
           opts?.instrumental ? { instrumental: true } : body,
         );
-        const uri = await saveLrc(song, content, opts?.overwrite ?? get().settings.overwrite);
+        const { uri, inApp } = await saveLrc(song, content, opts?.overwrite ?? get().settings.overwrite);
         set((st) => {
           const { [songId]: _p, ...pending } = st.pending;
           const { [songId]: _m, ...missing } = st.missing;
-          return { songs: st.songs.map((s) => (s.id === songId ? { ...s, lrcUri: uri } : s)), pending, missing };
+          return { songs: st.songs.map((s) => (s.id === songId ? { ...s, lrcUri: uri, lrcInApp: inApp } : s)), pending, missing };
         });
       },
 
@@ -196,25 +261,39 @@ export const useStore = create<State>()(
       },
 
       reset() {
-        set({ rootUri: undefined, rootName: undefined, songs: [], pending: {}, missing: {}, lastScan: undefined });
+        set({ roots: [], onboarded: false, songs: [], pending: {}, missing: {}, lastScan: undefined });
       },
     }),
     {
       name: 'lyrics-finder',
       storage: createJSONStorage(() => debouncedStorage),
       // older versions didn't store a route key per song
+      // 1.4 moved song ids from folder (SAF) uris to file paths and from one folder to several
       merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<State>;
+        const p = (persisted ?? {}) as Partial<State> & { rootUri?: string; rootName?: string };
+        const remap = <T,>(r: Record<string, T> | undefined) =>
+          Object.fromEntries(Object.entries(r ?? {}).map(([k, v]) => [migrateSongId(k), v]));
+        const songs = (p.songs ?? []).map((s) => {
+          if (!s.id.startsWith('content://')) return s.key ? s : { ...s, key: songKey(s.id) };
+          const id = migrateSongId(s.id);
+          return { ...s, id, key: songKey(id), safUri: s.safUri ?? s.id, addedAt: s.addedAt ?? 0 };
+        });
+        const roots = p.roots ?? (p.rootUri ? [{ uri: p.rootUri, name: p.rootName ?? 'Music' }] : []);
         return {
           ...current,
           ...p,
+          roots,
+          onboarded: p.onboarded ?? !!p.rootUri,
           settings: { ...current.settings, ...p.settings },
-          songs: (p.songs ?? []).map((s) => (s.key ? s : { ...s, key: songKey(s.id) })),
+          songs,
+          pending: remap(p.pending),
+          missing: remap(p.missing),
         };
       },
-      partialize: ({ rootUri, rootName, songs, pending, missing, settings, lastScan }) => ({
-        rootUri,
-        rootName,
+      partialize: ({ roots, onboarded, overrides, songs, pending, missing, settings, lastScan }) => ({
+        roots,
+        onboarded,
+        overrides,
         songs,
         pending,
         missing,

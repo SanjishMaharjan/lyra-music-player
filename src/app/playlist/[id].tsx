@@ -2,7 +2,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { memo, useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LIKED, RECENT, useMusic } from '../../music';
+import { useCollection } from '../../collections';
+import { useMusic } from '../../music';
 import { addToQueue, playNext, playSongs, shuffleAll, usePlayer } from '../../player';
 import type { Song } from '../../services/library';
 import { useStore } from '../../store';
@@ -18,9 +19,10 @@ export default function PlaylistScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const kind = id === LIKED ? 'liked' : id === RECENT ? 'recent' : 'user';
+  const col = useCollection(id);
+  const kind = col.kind;
+  const ids = col.ids;
   const playlist = useMusic((s) => s.playlists.find((p) => p.id === id));
-  const ids = useMusic((s) => (kind === 'liked' ? s.liked : kind === 'recent' ? s.recent : (s.playlists.find((p) => p.id === id)?.songIds ?? [])));
   const music = useMusic();
   const songsAll = useStore((s) => s.songs);
   const byId = useMemo(() => new Map(songsAll.map((s) => [s.id, s])), [songsAll]);
@@ -32,7 +34,7 @@ export default function PlaylistScreen() {
   const [renaming, setRenaming] = useState(false);
   const [songMenu, setSongMenu] = useState<{ song: Song; i: number } | null>(null);
 
-  const name = kind === 'liked' ? 'Liked songs' : kind === 'recent' ? 'Recently played' : (playlist?.name ?? '');
+  const name = col.name;
   const missing = ids.length - entries.length;
 
   if (kind === 'user' && !playlist) {
@@ -52,11 +54,13 @@ export default function PlaylistScreen() {
   const header = (
     <View style={{ gap: space(5), paddingBottom: space(4) }}>
       <View style={{ flexDirection: 'row', gap: space(4), alignItems: 'flex-end' }}>
-        <PlaylistArt kind={kind} songs={songs} size={132} />
+        <PlaylistArt kind={kind} songs={songs} size={132} name={name} />
         <View style={{ flex: 1, gap: space(1) }}>
           <Text style={{ color: t.text, fontSize: 28, lineHeight: 32, fontFamily: F[800], letterSpacing: -0.8 }} numberOfLines={3}>
             {name}
           </Text>
+          {kind === 'mix' && <Text style={{ color: t.accent, fontSize: 13.5, fontFamily: F[600] }}>New picks every day, from what you like and play</Text>}
+          {kind === 'added' && <Text style={{ color: t.accent, fontSize: 13.5, fontFamily: F[600] }}>New on your phone in the last 45 days</Text>}
           <Text style={{ color: t.muted, fontSize: 14 }}>
             {songs.length} song{songs.length === 1 ? '' : 's'}
             {songs.length ? `, ${totalLength(songs)}` : ''}
@@ -115,6 +119,10 @@ export default function PlaylistScreen() {
             <EmptyState icon="heart-outline" title="No liked songs yet" body="Tap the heart in the player to save songs you love here." />
           ) : kind === 'recent' ? (
             <EmptyState icon="time-outline" title="Nothing played yet" body="Songs you play show up here." />
+          ) : kind === 'added' ? (
+            <EmptyState icon="sparkles-outline" title="No new songs lately" body="Songs you download or copy to your phone show up here after the next scan." />
+          ) : kind === 'mix' || kind === 'genre' ? (
+            <EmptyState icon="musical-notes-outline" title="Nothing here yet" body="Play a few songs and come back." />
           ) : (
             <EmptyState icon="musical-notes-outline" title="This playlist is empty" body="Add songs from your library to get started." action={<Button label="Add songs" icon="add" onPress={() => router.push({ pathname: '/playlist/add', params: { id } })} />} />
           )
@@ -165,7 +173,8 @@ export default function PlaylistScreen() {
             <SheetItem icon="play-skip-forward-outline" label="Play next" onPress={() => (playNext(songMenu.song), setSongMenu(null), toast('Playing next'))} />
             <SheetItem icon="list-outline" label="Add to queue" onPress={() => (addToQueue(songMenu.song), setSongMenu(null), toast('Added to queue'))} />
             <SheetItem icon="add-circle-outline" label="Add to another playlist" onPress={() => (setSongMenu(null), openAddToPlaylist([songMenu.song.id]))} />
-            {kind !== 'recent' && (
+            <SheetItem icon="create-outline" label="Edit song info" onPress={() => (setSongMenu(null), router.push({ pathname: '/edit/[id]', params: { id: songMenu.song.key } }))} />
+            {(kind === 'liked' || kind === 'user') && (
               <SheetItem icon="remove-circle-outline" label={kind === 'liked' ? 'Remove from liked songs' : 'Remove from this playlist'} danger onPress={() => (removeAt(songMenu.i, songMenu.song), setSongMenu(null))} />
             )}
           </>

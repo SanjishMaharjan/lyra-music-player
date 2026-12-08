@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { pickMusicFolder } from '../services/library';
+import { pickMusicFolder, requestMusicPermission } from '../services/library';
 import { useStore } from '../store';
 import { Button } from '../ui/components';
 import { Text } from '../ui/Text';
@@ -12,18 +12,34 @@ import { F, space, useTheme } from '../ui/theme';
 export default function Welcome() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const setRoot = useStore((s) => s.setRoot);
+  const addRoot = useStore((s) => s.addRoot);
+  const finish = useStore((s) => s.finishOnboarding);
   const scan = useStore((s) => s.scan);
+  const update = useStore((s) => s.updateSettings);
   const [busy, setBusy] = useState(false);
+  const [denied, setDenied] = useState(false);
 
-  const pick = async () => {
-    setBusy(true);
-    const dir = await pickMusicFolder();
-    setBusy(false);
-    if (!dir) return;
-    setRoot(dir.uri, dir.name);
+  const done = () => {
+    finish();
     scan();
     router.replace('/');
+  };
+
+  const allow = async () => {
+    setBusy(true);
+    const ok = await requestMusicPermission();
+    setBusy(false);
+    if (ok) {
+      update({ wholePhone: true });
+      done();
+    } else setDenied(true);
+  };
+
+  const pickFolder = async () => {
+    const dir = await pickMusicFolder();
+    if (!dir) return;
+    addRoot(dir);
+    done();
   };
 
   return (
@@ -66,9 +82,15 @@ export default function Welcome() {
           ))}
         </View>
       </View>
-      <Button label="Choose your music folder" icon="folder-open" onPress={pick} loading={busy} />
-      <Text style={{ color: t.faint, fontSize: 13, textAlign: 'center', marginTop: space(3) }}>
-        Pick the folder your songs are in, such as Music.
+      {denied && (
+        <Text style={{ color: t.red, fontSize: 13.5, marginBottom: space(3), lineHeight: 20 }}>
+          Lyra can’t see your music without that permission. Allow it in Android Settings, or choose a folder instead.
+        </Text>
+      )}
+      <Button label="Allow access to my music" icon="musical-notes" onPress={allow} loading={busy} />
+      <Button label="Choose a folder instead" variant="ghost" onPress={pickFolder} style={{ marginTop: space(2) }} />
+      <Text style={{ color: t.faint, fontSize: 13, textAlign: 'center', marginTop: space(2), lineHeight: 19 }}>
+        Tip: to save lyrics next to your songs for Mi Music, add your music folder later in Settings.
       </Text>
     </View>
   );

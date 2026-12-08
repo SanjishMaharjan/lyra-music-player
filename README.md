@@ -15,9 +15,16 @@ Lyra plays the music you already have on your Android phone (no streaming, no ac
 - **Now Playing** with large cover art, a draggable seek bar, shuffle, and repeat (all or one)
 - **Live lyrics view**: the current line is highlighted and stays in view; tap any line to jump there
 - **Queue**: play next, add to queue, skip to or remove songs from Up next
+- **Crossfade**: the end of each song fades into the next (0–12 s, 6 s by default)
 - **Sleep timer**: 15, 30, 45 or 60 minutes, or stop at the end of the current song
 - **Background play setting**: keep music going when you leave the app, or pause automatically
 - **Cover art** read from your song files (MP3, M4A, FLAC); songs without art get their own colour tile
+
+### Discover
+- **Today's mix**: 25 suggestions that refresh daily, based on what you like and play, with variety built in
+- **Recently added**: new downloads on your phone, newest first
+- **Genres**: browse by genre (read from your files' tags)
+- **Open in YouTube Music**: search the current song in the YouTube Music app
 
 ### Playlists
 - Create, rename, delete and reorder playlists; add songs from anywhere
@@ -33,9 +40,11 @@ Lyra plays the music you already have on your Android phone (no streaming, no ac
 - Saves standard **`.lrc` files** beside each song, so Mi Music, Poweramp, Musicolet and other players show them too
 
 ### Library
-- Scans the folder you choose (including subfolders) and reads title, artist, album and length from tags
+- **All music on your phone** via Android's music index, or only the folders you choose
+- Scans in the background; you can keep listening and browsing while it runs
+- **Edit song info**: title, artist, album, genre, and **cover art** from your photos or files, written into MP3 and FLAC files (a copy of the original is kept first). Other formats keep edits inside Lyra.
 - Fast search; sort by title, artist or folder
-- **Never edits or deletes your music files.** It asks before replacing an existing `.lrc`.
+- **Never deletes your music.** It asks before replacing an existing `.lrc`.
 
 ## Install
 

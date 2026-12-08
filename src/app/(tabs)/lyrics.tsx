@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { memo, useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, View } from 'react-native';
+import { FlatList, Pressable, View } from 'react-native';
 import { Text, TextInput } from '../../ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
@@ -18,6 +18,7 @@ import {
   StatusBadge,
   formatDuration,
 } from '../../ui/components';
+import { ScanBanner } from '../../ui/ScanBanner';
 import { F, radius, space, useTheme } from '../../ui/theme';
 
 type Filter = 'all' | 'missing' | 'review' | 'done';
@@ -25,14 +26,12 @@ type Filter = 'all' | 'missing' | 'review' | 'done';
 export default function LyricsTab() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { songs, pending, missing, rootName, scanning, scanProgress, batch, lastScan } = useStore(
+  const { songs, pending, missing, scanning, batch, lastScan } = useStore(
     useShallow((s) => ({
       songs: s.songs,
       pending: s.pending,
       missing: s.missing,
-      rootName: s.rootName,
       scanning: s.scanning,
-      scanProgress: s.scanProgress,
       batch: s.batch,
       lastScan: s.lastScan,
     })),
@@ -85,25 +84,18 @@ export default function LyricsTab() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
             <Ionicons name="folder" size={13} color={t.muted} />
             <Text style={{ color: t.muted, fontSize: 13.5 }} numberOfLines={1}>
-              {rootName} · {songs.length} songs
+              {songs.length} songs
             </Text>
           </View>
         </View>
         <IconButton icon="settings-outline" label="Settings" onPress={() => router.push('/settings')} />
       </View>
 
+      <ScanBanner />
+
       {/* Coverage / action card */}
       <Card style={{ gap: space(3.5) }}>
-        {scanning ? (
-          <View style={{ gap: space(2) }}>
-            <Text style={{ color: t.text, fontFamily: F[800], fontSize: 16 }}>Scanning your music…</Text>
-            <Text style={{ color: t.muted, fontSize: 13 }} numberOfLines={1}>
-              {scanProgress?.songs ?? 0} songs in {scanProgress?.folders ?? 0} folders
-              {scanProgress?.current ? ` · ${scanProgress.current}` : ''}
-            </Text>
-            <ProgressBar value={0.35} color={t.faint} />
-          </View>
-        ) : batch.running ? (
+        {batch.running ? (
           <View style={{ gap: space(2.5) }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
               <Text style={{ color: t.text, fontFamily: F[800], fontSize: 16 }}>Finding lyrics…</Text>
@@ -173,7 +165,7 @@ export default function LyricsTab() {
           <EmptyState
             icon="musical-note"
             title="No songs found"
-            body="This folder has no mp3, m4a, flac, ogg, opus, wav or aac files. Try choosing another folder in Settings."
+            body="No mp3, m4a, flac, ogg, opus, wav or aac files found yet. Check music access and folders in Settings."
           />
         )
       }
@@ -181,7 +173,6 @@ export default function LyricsTab() {
       getItemLayout={(_, i) => ({ length: ROW + GAP, offset: (ROW + GAP) * i, index: i })}
       removeClippedSubviews
       ItemSeparatorComponent={Gap}
-      refreshControl={<RefreshControl refreshing={false} onRefresh={scan} tintColor={t.accent} colors={[t.accent]} />}
       keyboardShouldPersistTaps="handled"
       initialNumToRender={20}
       windowSize={11}

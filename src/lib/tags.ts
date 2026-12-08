@@ -7,6 +7,7 @@ export interface Tags {
   title?: string;
   artist?: string;
   album?: string;
+  genre?: string;
   /** seconds */
   duration?: number;
 }
@@ -70,6 +71,18 @@ function utf16(b: Uint8Array, le: boolean): string {
 }
 const clean = (s: string) => s.replace(/\u0000+$/g, '').replace(/^﻿/, '').split('\u0000')[0].trim() || undefined;
 
+const ID3V1_GENRES = ["Blues", "Classic Rock", "Country", "Dance", "Disco", "Funk", "Grunge", "Hip-Hop", "Jazz", "Metal", "New Age", "Oldies", "Other", "Pop", "R&B", "Rap", "Reggae", "Rock", "Techno", "Industrial", "Alternative", "Ska", "Death Metal", "Pranks", "Soundtrack", "Euro-Techno", "Ambient", "Trip-Hop", "Vocal", "Jazz+Funk", "Fusion", "Trance", "Classical", "Instrumental", "Acid", "House", "Game", "Sound Clip", "Gospel", "Noise", "Alternative Rock", "Bass", "Soul", "Punk", "Space", "Meditative", "Instrumental Pop", "Instrumental Rock", "Ethnic", "Gothic", "Darkwave", "Techno-Industrial", "Electronic", "Pop-Folk", "Eurodance", "Dream", "Southern Rock", "Comedy", "Cult", "Gangsta", "Top 40", "Christian Rap", "Pop/Funk", "Jungle", "Native American", "Cabaret", "New Wave", "Psychedelic", "Rave", "Showtunes", "Trailer", "Lo-Fi", "Tribal", "Acid Punk", "Acid Jazz", "Polka", "Retro", "Musical", "Rock & Roll", "Hard Rock", "Folk", "Folk-Rock", "National Folk", "Swing", "Fast Fusion", "Bebop", "Latin", "Revival", "Celtic", "Bluegrass", "Avantgarde", "Gothic Rock", "Progressive Rock", "Psychedelic Rock", "Symphonic Rock", "Slow Rock", "Big Band", "Chorus", "Easy Listening", "Acoustic", "Humour", "Speech", "Chanson", "Opera", "Chamber Music", "Sonata", "Symphony", "Booty Bass", "Primus", "Porn Groove", "Satire", "Slow Jam", "Club", "Tango", "Samba", "Folklore", "Ballad", "Power Ballad", "Rhythmic Soul", "Freestyle", "Duet", "Punk Rock", "Drum Solo", "A Cappella", "Euro-House", "Dance Hall", "Goa", "Drum & Bass", "Club-House", "Hardcore", "Terror", "Indie", "BritPop", "Afro-Punk", "Polsk Punk", "Beat", "Christian Gangsta Rap", "Heavy Metal", "Black Metal", "Crossover", "Contemporary Christian", "Christian Rock", "Merengue", "Salsa", "Thrash Metal", "Anime", "JPop", "Synthpop"];
+
+/** "(17)", "17", "(17)Rock", "Rock" → "Rock"; multiple values keep the first. */
+export function cleanGenre(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  let g = raw.split(/\u0000|;|\//)[0].trim();
+  const m = /^\((\d+)\)(.*)$/.exec(g) ?? /^(\d+)()$/.exec(g);
+  if (m) g = m[2].trim() || ID3V1_GENRES[Number(m[1])] || '';
+  if (/^\(?(RX|CR)\)?$/i.test(g)) return undefined;
+  return g ? g.replace(/\b\w/g, (c) => c.toUpperCase()) : undefined;
+}
+
 // ---------- MP3 / ID3v2 ----------
 async function readMp3(read: ByteReader, size: number, head: Uint8Array): Promise<Tags> {
   const tags: Tags = {};
@@ -79,8 +92,8 @@ async function readMp3(read: ByteReader, size: number, head: Uint8Array): Promis
     const flags = head[5];
     const tagSize = syncsafe(head, 6) + 10 + (flags & 0x10 ? 10 : 0);
     audioStart = tagSize;
-    const buf = tagSize <= head.length ? head : await read(0, Math.min(tagSize, MAX_ID3));
-    Object.assign(tags, parseId3Frames(buf, ver, flags));
+    if (tagSize <= head.length) Object.assign(tags, parseId3Frames(head, ver, flags));
+    else Object.assign(tags, await streamId3Frames(read, ver, flags, syncsafe(head, 6) + 10, head));
   }
   if (!tags.duration) {
     const frameArea = await read(audioStart, 4096);
@@ -101,6 +114,40 @@ function decodeId3Text(b: Uint8Array): string | undefined {
   }
   if (enc === 2) return clean(utf16(data, false));
   return clean(utf8(data));
+}
+
+const WANTED = new Set(['TIT2', 'TT2', 'TPE1', 'TP1', 'TALB', 'TAL', 'TCON', 'TCO', 'TLEN', 'TLE']);
+
+/**
+ * Parse a large ID3 tag frame by frame, only reading the text frames we need. Cover art can make
+ * tags several MB; skipping it keeps scanning fast and the UI responsive.
+ */
+export async function streamId3Frames(read: ByteReader, ver: number, flags: number, end: number, head: Uint8Array): Promise<Tags> {
+  if (ver < 3 || flags & 0x80) return parseId3Frames(await read(0, Math.min(end, MAX_ID3)), ver, flags); // v2.2 / unsynchronised: rare, parse whole
+  let p = 10;
+  if (flags & 0x40) p += ver === 4 ? syncsafe(head, 10) : u32(head, 10) + 4;
+  const picks: { id: string; body: Uint8Array }[] = [];
+  for (let i = 0; i < 512 && p + 10 <= end; i++) {
+    const h = p + 10 <= head.length ? head.subarray(p, p + 10) : await read(p, 10);
+    const id = ascii(h, 0, 4);
+    if (!/^[A-Z0-9]{4}$/.test(id)) break;
+    const len = ver === 4 ? syncsafe(h, 4) : u32(h, 4);
+    if (len <= 0 || p + 10 + len > end) break;
+    if (WANTED.has(id) && len < 64 * 1024) {
+      const body = p + 10 + len <= head.length ? head.subarray(p + 10, p + 10 + len) : await read(p + 10, len);
+      picks.push({ id, body });
+    }
+    p += 10 + len;
+  }
+  // re-use the buffer parser on a synthetic tag holding just the picked frames
+  const frames = picks.flatMap(({ id, body }) => {
+    const n = body.length;
+    const size = ver === 4 ? [(n >> 21) & 127, (n >> 14) & 127, (n >> 7) & 127, n & 127] : [(n >>> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255];
+    return [...Array.from(id, (c) => c.charCodeAt(0)), ...size, 0, 0, ...body];
+  });
+  const total = frames.length;
+  const tag = new Uint8Array([0x49, 0x44, 0x33, ver, 0, 0, (total >> 21) & 127, (total >> 14) & 127, (total >> 7) & 127, total & 127, ...frames]);
+  return parseId3Frames(tag, ver, 0);
 }
 
 export function parseId3Frames(buf: Uint8Array, ver: number, flags: number): Tags {
@@ -137,6 +184,10 @@ export function parseId3Frames(buf: Uint8Array, ver: number, flags: number): Tag
       case 'TALB':
       case 'TAL':
         tags.album ??= decodeId3Text(body);
+        break;
+      case 'TCON':
+      case 'TCO':
+        tags.genre ??= cleanGenre(decodeId3Text(body));
         break;
       case 'TLEN':
       case 'TLE': {
@@ -201,6 +252,7 @@ function vorbisComments(b: Uint8Array, o: number, tags: Tags): void {
     if (key === 'TITLE') tags.title ??= val;
     else if (key === 'ARTIST') tags.artist ??= val;
     else if (key === 'ALBUM') tags.album ??= val;
+    else if (key === 'GENRE') tags.genre ??= cleanGenre(val);
   }
 }
 

@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ADDED, MIX, useCollection } from '../../collections';
 import { LIKED, RECENT, useMusic } from '../../music';
 import type { Song } from '../../services/library';
 import { useStore } from '../../store';
@@ -24,7 +25,11 @@ export default function PlaylistsTab() {
   const resolve = (ids: string[]) => ids.map((id) => byId.get(id)).filter(Boolean) as Song[];
   const [naming, setNaming] = useState(false);
 
+  const mix = useCollection(MIX);
+  const added = useCollection(ADDED);
   const rows: { id: string; name: string; kind: PlaylistKind; songs: Song[] }[] = [
+    { id: MIX, name: 'Today’s mix', kind: 'mix', songs: mix.songs },
+    ...(added.songs.length ? [{ id: ADDED, name: 'Recently added', kind: 'added' as const, songs: added.songs }] : []),
     { id: LIKED, name: 'Liked songs', kind: 'liked', songs: resolve(liked) },
     { id: RECENT, name: 'Recently played', kind: 'recent', songs: resolve(recent) },
     ...playlists.map((p) => ({ id: p.id, name: p.name, kind: 'user' as const, songs: resolve(p.songIds) })),
@@ -52,7 +57,7 @@ export default function PlaylistsTab() {
         }
         renderItem={({ item, index }) => (
           <>
-            {index === 2 && playlists.length > 0 && (
+            {index === rows.length - playlists.length && playlists.length > 0 && (
               <Text style={{ color: t.muted, fontSize: 15, fontFamily: F[700], paddingHorizontal: space(2), paddingTop: space(5), paddingBottom: space(2) }}>Your playlists</Text>
             )}
             <Pressable

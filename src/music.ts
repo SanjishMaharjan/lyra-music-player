@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { migrateSongId } from './lib/names';
 import { debouncedStorage } from './services/storage';
 
 export interface Playlist {
@@ -20,6 +21,8 @@ interface MusicState {
   playlists: Playlist[];
   liked: string[];
   recent: string[];
+  /** song id → times played (for suggestions) */
+  playCounts: Record<string, number>;
   createPlaylist(name: string, songIds?: string[]): string;
   renamePlaylist(id: string, name: string): void;
   deletePlaylist(id: string): void;
@@ -39,6 +42,7 @@ export const useMusic = create<MusicState>()(
       playlists: [],
       liked: [],
       recent: [],
+      playCounts: {},
 
       createPlaylist(name, songIds = []) {
         const id = newId();
@@ -82,12 +86,31 @@ export const useMusic = create<MusicState>()(
         set((s) => ({ liked: s.liked.includes(songId) ? s.liked.filter((x) => x !== songId) : [songId, ...s.liked] }));
       },
       markPlayed(songId) {
-        set((s) => ({ recent: [songId, ...s.recent.filter((x) => x !== songId)].slice(0, RECENT_MAX) }));
+        set((s) => ({
+          recent: [songId, ...s.recent.filter((x) => x !== songId)].slice(0, RECENT_MAX),
+          playCounts: { ...s.playCounts, [songId]: (s.playCounts[songId] ?? 0) + 1 },
+        }));
       },
       clearRecent() {
         set({ recent: [] });
       },
     }),
-    { name: 'lyrics-finder-music', storage: createJSONStorage(() => debouncedStorage) },
+    {
+      name: 'lyrics-finder-music',
+      storage: createJSONStorage(() => debouncedStorage),
+      // song ids became file paths in 1.4
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<MusicState>;
+        const m = (ids?: string[]) => (ids ?? []).map(migrateSongId);
+        return {
+          ...current,
+          ...p,
+          liked: m(p.liked),
+          recent: m(p.recent),
+          playlists: (p.playlists ?? []).map((pl) => ({ ...pl, songIds: m(pl.songIds) })),
+          playCounts: Object.fromEntries(Object.entries(p.playCounts ?? {}).map(([k, v]) => [migrateSongId(k), v])),
+        };
+      },
+    },
   ),
 );

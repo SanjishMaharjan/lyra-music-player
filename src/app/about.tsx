@@ -15,6 +15,7 @@ const FEATURES: { group: string; items: [IconName, string, string][] }[] = [
     items: [
       ['play-circle-outline', 'Background playback', 'Keeps playing with the screen off, with lock-screen and notification controls'],
       ['shuffle', 'Shuffle, repeat and a queue', 'Play next, add to queue, reorder what’s up next'],
+      ['git-merge-outline', 'Crossfade', 'The end of each song fades into the next; 0 to 12 seconds'],
       ['moon-outline', 'Sleep timer', '15 to 60 minutes, or stop at the end of a song'],
       ['image-outline', 'Cover art', 'Read straight from your song files'],
     ],
@@ -31,9 +32,14 @@ const FEATURES: { group: string; items: [IconName, string, string][] }[] = [
   {
     group: 'Library',
     items: [
+      ['phone-portrait-outline', 'All your music', 'Every song on your phone, not just one folder'],
+      ['sunny-outline', 'Today’s mix', 'Fresh suggestions every day from what you like and play'],
+      ['sparkles-outline', 'Recently added', 'New downloads, right at the top'],
+      ['pricetags-outline', 'Genres', 'Browse your library by genre'],
+      ['create-outline', 'Edit song info and covers', 'Title, artist, album, genre and cover art, saved into MP3 and FLAC files'],
       ['albums-outline', 'Playlists', 'Create, rename, reorder; plus Liked songs and Recently played'],
       ['search-outline', 'Fast search and sorting', 'By title, artist or folder'],
-      ['shield-checkmark-outline', 'Your files stay yours', 'Lyra never edits or deletes your music'],
+      ['shield-checkmark-outline', 'Careful with your files', 'Edits only what you ask, keeps a copy first, and never deletes music'],
     ],
   },
 ];

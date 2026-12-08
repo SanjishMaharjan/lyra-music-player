@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Redirect } from 'expo-router';
 import { TabList, TabSlot, TabTrigger, Tabs, type TabTriggerSlotProps } from 'expo-router/ui';
-import { Pressable, View } from 'react-native';
+import { useEffect } from 'react';
+import { AppState, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../../store';
 import { MiniPlayer } from '../../ui/MiniPlayer';
@@ -12,8 +13,18 @@ import type { IconName } from '../../ui/components';
 export default function TabsLayout() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const rootUri = useStore((s) => s.rootUri);
-  if (!rootUri) return <Redirect href="/welcome" />;
+  const onboarded = useStore((s) => s.onboarded);
+
+  // quietly pick up new downloads when you come back to the app
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      const { lastScan, scanning, scan } = useStore.getState();
+      if (state === 'active' && !scanning && (!lastScan || Date.now() - lastScan > 15 * 60 * 1000)) scan();
+    });
+    return () => sub.remove();
+  }, []);
+
+  if (!onboarded) return <Redirect href="/welcome" />;
 
   return (
     <Tabs style={{ flex: 1, backgroundColor: t.bg }}>
@@ -30,6 +41,9 @@ export default function TabsLayout() {
       >
         <TabTrigger name="index" href="/" asChild>
           <TabButton icon="musical-notes" label="Songs" t={t} />
+        </TabTrigger>
+        <TabTrigger name="genres" href="/genres" asChild>
+          <TabButton icon="pricetags" label="Genres" t={t} />
         </TabTrigger>
         <TabTrigger name="playlists" href="/playlists" asChild>
           <TabButton icon="albums" label="Playlists" t={t} />

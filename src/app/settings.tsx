@@ -6,7 +6,7 @@ import { Text } from '../ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { AUTHOR } from '../author';
-import { pickMusicFolder } from '../services/library';
+import { pickMusicFolder, requestMusicPermission } from '../services/library';
 import { useStore, type ThemePref } from '../store';
 import { Card, IconButton, SectionTitle, type IconName } from '../ui/components';
 import { F, radius, space, useTheme } from '../ui/theme';
@@ -16,17 +16,27 @@ export default function Settings() {
   const insets = useSafeAreaInsets();
   const settings = useStore((s) => s.settings);
   const update = useStore((s) => s.updateSettings);
-  const rootName = useStore((s) => s.rootName);
+  const roots = useStore((s) => s.roots);
   const songs = useStore((s) => s.songs.length);
-  const setRoot = useStore((s) => s.setRoot);
+  const scanning = useStore((s) => s.scanning);
+  const addRoot = useStore((s) => s.addRoot);
+  const removeRoot = useStore((s) => s.removeRoot);
   const scan = useStore((s) => s.scan);
   const reset = useStore((s) => s.reset);
 
-  const changeFolder = async () => {
+  const addFolder = async () => {
     const dir = await pickMusicFolder();
     if (!dir) return;
-    setRoot(dir.uri, dir.name);
-    router.back();
+    addRoot(dir);
+    scan();
+  };
+
+  const toggleWholePhone = async (on: boolean) => {
+    if (on && !(await requestMusicPermission())) {
+      Alert.alert('Music access is off', 'Allow “Music and audio” for Lyra in Android Settings to include every song on your phone.');
+      return;
+    }
+    update({ wholePhone: on });
     scan();
   };
 
@@ -38,13 +48,71 @@ export default function Settings() {
       </View>
       <ScrollView contentContainerStyle={{ padding: space(4), paddingBottom: insets.bottom + space(10), gap: space(6) }}>
         <View>
-          <SectionTitle>Music folder</SectionTitle>
+          <SectionTitle>Library</SectionTitle>
           <Card style={{ padding: 0 }}>
-            <Row icon="folder" title={rootName ?? 'None'} subtitle={`${songs} songs`} />
+            <Row
+              icon="phone-portrait-outline"
+              title="All music on this phone"
+              subtitle={settings.wholePhone ? `${songs} songs from every folder` : 'Off: only the folders below'}
+              right={<Switch value={settings.wholePhone} onValueChange={toggleWholePhone} trackColor={{ true: t.accent }} thumbColor="#fff" />}
+            />
             <Divider />
-            <Row icon="refresh" title="Rescan folder" subtitle="Pick up new songs and .lrc files" onPress={() => { scan(); router.back(); }} />
+            <Row
+              icon="cut-outline"
+              title="Hide short clips"
+              subtitle="Skip ringtones and voice notes under 30 seconds"
+              right={
+                <Switch
+                  value={settings.minDuration > 0}
+                  onValueChange={(v) => {
+                    update({ minDuration: v ? 30 : 0 });
+                    scan();
+                  }}
+                  trackColor={{ true: t.accent }}
+                  thumbColor="#fff"
+                />
+              }
+            />
             <Divider />
-            <Row icon="swap-horizontal" title="Choose a different folder" onPress={changeFolder} />
+            <Row
+              icon="refresh"
+              title={scanning ? 'Rescanning…' : 'Rescan now'}
+              subtitle="Find new songs and lyrics files. Runs in the background."
+              onPress={scanning ? undefined : scan}
+            />
+          </Card>
+        </View>
+
+        <View>
+          <SectionTitle>Folders for lyrics and editing</SectionTitle>
+          <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, marginTop: -space(1), marginBottom: space(2.5) }}>
+            Lyra saves .lrc files and edits song info only inside folders you add here. Songs elsewhere keep their lyrics inside Lyra.
+          </Text>
+          <Card style={{ padding: 0 }}>
+            {roots.map((r) => (
+              <View key={r.uri}>
+                <Row
+                  icon="folder"
+                  title={r.name}
+                  right={
+                    <IconButton
+                      icon="close"
+                      size={18}
+                      tint={t.faint}
+                      label={`Remove ${r.name}`}
+                      onPress={() =>
+                        Alert.alert(`Remove ${r.name}?`, 'Lyra stops saving lyrics there. No files are deleted.', [
+                          { text: 'Cancel', style: 'cancel' },
+                          { text: 'Remove', style: 'destructive', onPress: () => (removeRoot(r.uri), scan()) },
+                        ])
+                      }
+                    />
+                  }
+                />
+                <Divider />
+              </View>
+            ))}
+            <Row icon="add" title="Add a folder" subtitle="e.g. Music, Download" onPress={addFolder} />
           </Card>
         </View>
 
@@ -57,6 +125,38 @@ export default function Settings() {
               subtitle={settings.backgroundPlay ? 'Music keeps going with the screen off or in other apps' : 'Music pauses when you leave the app'}
               right={<Switch value={settings.backgroundPlay} onValueChange={(v) => update({ backgroundPlay: v })} trackColor={{ true: t.accent }} thumbColor="#fff" />}
             />
+            <Divider />
+            <View style={{ padding: space(4), gap: space(3) }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(3) }}>
+                <Ionicons name="git-merge-outline" size={20} color={t.accent} />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ color: t.text, fontFamily: F[700], fontSize: 15 }}>Crossfade</Text>
+                  <Text style={{ color: t.muted, fontSize: 12.5 }}>
+                    {settings.crossfade ? `The end of each song fades into the next over ${settings.crossfade} seconds` : 'Off: songs change with a clean cut'}
+                  </Text>
+                </View>
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2), paddingLeft: space(8) }}>
+                {[0, 2, 4, 6, 8, 10, 12].map((sec) => (
+                  <Pressable
+                    key={sec}
+                    onPress={() => update({ crossfade: sec })}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: settings.crossfade === sec }}
+                    style={{
+                      minWidth: 44,
+                      paddingVertical: space(2),
+                      paddingHorizontal: space(3),
+                      borderRadius: radius.pill,
+                      alignItems: 'center',
+                      backgroundColor: settings.crossfade === sec ? t.accent : t.raised,
+                    }}
+                  >
+                    <Text style={{ color: settings.crossfade === sec ? t.accentInk : t.text, fontFamily: F[700], fontSize: 13.5 }}>{sec === 0 ? 'Off' : `${sec}s`}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
             <Divider />
             <Row icon="moon-outline" title="Sleep timer" subtitle="Open the player and tap ⋯ to set one" />
           </Card>

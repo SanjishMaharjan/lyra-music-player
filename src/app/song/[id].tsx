@@ -41,7 +41,7 @@ export default function SongScreen() {
   const barWidth = useRef(0);
 
   // ----- audio preview -----
-  const player = useAudioPlayer(song ? { uri: song.id } : null);
+  const player = useAudioPlayer(song ? { uri: song.safUri ?? song.id } : null);
   const audio = useAudioPlayerStatus(player);
   useEffect(
     () => () => {
@@ -197,6 +197,14 @@ export default function SongScreen() {
           <Text style={{ color: t.faint, fontSize: 12.5 }} numberOfLines={1}>
             {song.folderName}/{song.fileName}
           </Text>
+          {!song.dirUri && (
+            <Pressable onPress={() => router.push('/settings')} style={{ flexDirection: 'row', gap: space(2), backgroundColor: t.surface, borderRadius: radius.md, padding: space(3), marginTop: space(1) }}>
+              <Ionicons name="information-circle-outline" size={18} color={t.muted} />
+              <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, flex: 1 }}>
+                Lyrics for this song are kept inside Lyra. To save a .lrc file Mi Music can read, add the “{song.folderName}” folder in Settings.
+              </Text>
+            </Pressable>
+          )}
         </View>
 
         {/* Player strip */}

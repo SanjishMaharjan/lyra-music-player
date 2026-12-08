@@ -182,3 +182,118 @@ test('ID3 APIC front cover is extracted', async () => {
   assert.equal(pic.data.length, img.length);
   assert.equal(pic.data[0], 0xff);
 });
+
+test('SAF document uris map to storage paths and file uris', async () => {
+  const n = await import('../src/lib/names');
+  const saf = 'content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2FHindi%2FTum%20Hi%20Ho.mp3';
+  assert.equal(n.safUriToPath(saf), '/storage/emulated/0/Music/Hindi/Tum Hi Ho.mp3');
+  assert.equal(n.migrateSongId(saf), 'file:///storage/emulated/0/Music/Hindi/Tum%20Hi%20Ho.mp3');
+  assert.equal(n.fileUriToPath(n.migrateSongId(saf)), '/storage/emulated/0/Music/Hindi/Tum Hi Ho.mp3');
+  assert.equal(n.docIdToPath('1A2B-3C4D:Songs/x.flac'), '/storage/1A2B-3C4D/Songs/x.flac');
+  assert.equal(n.migrateSongId('file:///x.mp3'), 'file:///x.mp3');
+  assert.equal(n.safDocId('content://com.android.externalstorage.documents/tree/primary%3AMusic'), 'primary:Music');
+});
+
+test('genres: ID3 numeric codes, text, and streaming parser skips big cover art', async () => {
+  const t = await import('../src/lib/tags');
+  assert.equal(t.cleanGenre('(17)'), 'Rock');
+  assert.equal(t.cleanGenre('13'), 'Pop');
+  assert.equal(t.cleanGenre('(7)Hip-Hop'), 'Hip-Hop');
+  assert.equal(t.cleanGenre('bollywood'), 'Bollywood');
+  assert.equal(t.cleanGenre(''), undefined);
+
+  const frame = (id: string, body: number[]) => {
+    const n = body.length;
+    return [...Buffer.from(id), (n >>> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255, 0, 0, ...body];
+  };
+  const text = (s: string) => [3, ...Buffer.from(s, 'utf8')];
+  const bigArt = frame('APIC', [0, ...Buffer.from('image/jpeg'), 0, 3, 0, ...new Array(300_000).fill(7)]);
+  const frames = [...frame('TIT2', text('Sajni')), ...bigArt, ...frame('TCON', text('(13)')), ...frame('TPE1', text('Arijit Singh'))];
+  const size = frames.length;
+  const file = new Uint8Array([...Buffer.from('ID3'), 3, 0, 0, (size >> 21) & 127, (size >> 14) & 127, (size >> 7) & 127, size & 127, ...frames, 0xff, 0xfb, 0x90, 0, ...new Array(500).fill(0)]);
+  let bytesRead = 0;
+  const read = async (o: number, l: number) => {
+    bytesRead += l;
+    return file.subarray(o, o + l);
+  };
+  const tags = await t.readTags(read, file.length, 'mp3');
+  assert.equal(tags.title, 'Sajni');
+  assert.equal(tags.artist, 'Arijit Singh');
+  assert.equal(tags.genre, 'Pop');
+  assert.ok(bytesRead < 120_000, `read ${bytesRead} bytes; cover art should be skipped`);
+});
+
+test('writeId3 replaces text + cover, keeps other frames and audio, never shrinks', async () => {
+  const { writeId3 } = await import('../src/lib/tagwrite');
+  const { readTags, readPicture } = await import('../src/lib/tags');
+  const frame = (id: string, body: number[]) => {
+    const n = body.length;
+    return [...Buffer.from(id), (n >>> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255, 0, 0, ...body];
+  };
+  const frames = [...frame('TIT2', [3, ...Buffer.from('Old')]), ...frame('COMM', [3, ...Buffer.from('engkeep me')])];
+  const size = frames.length + 200; // existing padding
+  const audio = [0xff, 0xfb, 0x90, 0x00, ...Array.from({ length: 1000 }, (_, i) => i % 251)];
+  const original = new Uint8Array([...Buffer.from('ID3'), 3, 0, 0, (size >> 21) & 127, (size >> 14) & 127, (size >> 7) & 127, size & 127, ...frames, ...new Array(200).fill(0), ...audio]);
+  const cover = new Uint8Array([0xff, 0xd8, ...new Array(500).fill(5)]);
+  const out = writeId3(original, { title: 'नयाँ गीत', artist: 'Lyra Band', album: 'Live', genre: 'Pop', picture: { mime: 'image/jpeg', data: cover } });
+  assert.ok(out.length >= original.length);
+  const read = async (o: number, l: number) => out.subarray(o, o + l);
+  const tags = await readTags(read, out.length, 'mp3');
+  assert.equal(tags.title, 'नयाँ गीत');
+  assert.equal(tags.artist, 'Lyra Band');
+  assert.equal(tags.genre, 'Pop');
+  const pic = await readPicture(read, out.length);
+  assert.equal(pic?.data.length, cover.length);
+  assert.ok(Buffer.from(out).includes(Buffer.from('keep me')), 'COMM frame kept');
+  assert.deepEqual(Array.from(out.subarray(out.length - audio.length)), audio, 'audio untouched');
+  // file without any tag
+  const bare = new Uint8Array(audio);
+  const tagged = writeId3(bare, { title: 'Fresh' });
+  assert.equal((await readTags(async (o, l) => tagged.subarray(o, o + l), tagged.length, 'mp3')).title, 'Fresh');
+  assert.deepEqual(Array.from(tagged.subarray(tagged.length - audio.length)), audio);
+});
+
+test('writeFlac rewrites vorbis comments and picture, keeps STREAMINFO and audio', async () => {
+  const { writeFlac } = await import('../src/lib/tagwrite');
+  const { readFlac, readPicture } = await import('../src/lib/tags');
+  const si = new Uint8Array(34);
+  si[10] = (44100 >> 12) & 255; si[11] = (44100 >> 4) & 255; si[12] = (44100 & 15) << 4;
+  const total = 44100 * 10;
+  si.set([(total >>> 24) & 255, (total >> 16) & 255, (total >> 8) & 255, total & 255], 14);
+  const le = (n: number) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >> 24) & 255];
+  const c1 = Buffer.from('TITLE=Old'), c2 = Buffer.from('COMMENT=stay');
+  const vc = [...le(1), 120, ...le(2), ...le(c1.length), ...c1, ...le(c2.length), ...c2];
+  const audio = Array.from({ length: 800 }, (_, i) => (i * 7) % 256);
+  const file = new Uint8Array([...Buffer.from('fLaC'), 0, 0, 0, 34, ...si, 4, 0, 0, vc.length, ...vc, 0x81, 0, 0, 100, ...new Array(100).fill(0), ...audio]);
+  const cover = new Uint8Array([0x89, 0x50, ...new Array(300).fill(1)]);
+  const out = writeFlac(file, { title: 'New', genre: 'Rock', picture: { mime: 'image/png', data: cover } });
+  const tags = readFlac(out);
+  assert.equal(tags.title, 'New');
+  assert.equal(tags.genre, 'Rock');
+  assert.equal(Math.round(tags.duration!), 10);
+  assert.ok(Buffer.from(out).includes(Buffer.from('COMMENT=stay')));
+  const pic = await readPicture(async (o, l) => out.subarray(o, o + l), out.length);
+  assert.equal(pic?.mime, 'image/png');
+  assert.deepEqual(Array.from(out.subarray(out.length - audio.length)), audio);
+});
+
+test('daily mix is stable within a day, changes across days, favours liked, limits artists', async () => {
+  const { dailyMix } = await import('../src/lib/mix');
+  const songs = Array.from({ length: 120 }, (_, i) => ({ id: `s${i}`, artist: `a${i % 10}`, duration: 200 }));
+  const sig = { liked: ['s5', 's17'], playCounts: { s5: 20, s33: 9 }, recent: ['s99'] };
+  const d1 = new Date(2026, 11, 8, 9);
+  const a = dailyMix(songs, sig, d1).map((s) => s.id);
+  const b = dailyMix(songs, sig, new Date(2026, 11, 8, 22)).map((s) => s.id);
+  const c = dailyMix(songs, sig, new Date(2026, 11, 9, 9)).map((s) => s.id);
+  assert.deepEqual(a, b, 'same day, same mix');
+  assert.notDeepEqual(a, c, 'next day, new mix');
+  assert.equal(a.length, 25);
+  assert.ok(a.includes('s5'), 'liked + most played song is in');
+  assert.ok(!a.includes('s99'), 'just-played song is left out');
+  const perArtist = new Map<string, number>();
+  for (const id of a) {
+    const art = songs.find((s) => s.id === id)!.artist;
+    perArtist.set(art, (perArtist.get(art) ?? 0) + 1);
+  }
+  assert.ok(Math.max(...perArtist.values()) <= 3);
+});
