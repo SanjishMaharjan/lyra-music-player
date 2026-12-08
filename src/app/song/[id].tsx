@@ -2,16 +2,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, View } from 'react-native';
+import { Text, TextInput } from '../../ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { INSTRUMENTAL_LINE, isSyncedText } from '../../lib/lrc';
-import { songKey } from '../../lib/names';
+import { stopForPreview } from '../../player';
 import { deleteLrc, readLrc } from '../../services/library';
 import { findCandidates, searchText, type Candidate } from '../../services/lrclib';
 import { pendingFrom, statusOf, useStore, type PendingLyrics } from '../../store';
 import { Button, Card, IconButton, SectionTitle, StatusBadge, Tag, formatDuration } from '../../ui/components';
 import { LyricsView } from '../../ui/LyricsView';
-import { radius, space, useTheme } from '../../ui/theme';
+import { F, radius, space, useTheme } from '../../ui/theme';
 
 type Selection = PendingLyrics & { key: string; source: 'saved' | 'match' | 'edited' };
 
@@ -19,7 +20,7 @@ export default function SongScreen() {
   const { id: key } = useLocalSearchParams<{ id: string }>();
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const song = useStore((s) => s.songs.find((x) => songKey(x.id) === key));
+  const song = useStore((s) => s.songs.find((x) => x.key === key));
   const id = song?.id ?? '';
   const status = useStore((s) => (song ? statusOf(song, s) : 'unknown'));
   const pending = useStore((s) => s.pending[id]);
@@ -53,7 +54,10 @@ export default function SongScreen() {
   const seek = useCallback(
     (sec: number) => {
       player.seekTo(Math.max(0, sec - 0.2));
-      if (!audio.playing) player.play();
+      if (!audio.playing) {
+        stopForPreview();
+        player.play();
+      }
     },
     [player, audio.playing],
   );
@@ -180,7 +184,7 @@ export default function SongScreen() {
         {/* Hero */}
         <View style={{ gap: space(2), paddingHorizontal: space(1) }}>
           <StatusBadge status={status} />
-          <Text style={{ color: t.text, fontSize: 28, fontWeight: '900', letterSpacing: -0.5 }}>{song.title}</Text>
+          <Text style={{ color: t.text, fontSize: 28, fontFamily: F[800], letterSpacing: -0.5 }}>{song.title}</Text>
           <Text style={{ color: t.muted, fontSize: 15.5 }}>
             {[song.artist ?? 'Unknown artist', song.album].filter(Boolean).join(' · ')}
           </Text>
@@ -193,10 +197,16 @@ export default function SongScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(3), backgroundColor: t.surface, borderRadius: radius.pill, padding: space(1.5), paddingRight: space(4), borderWidth: 1, borderColor: t.border }}>
           <Pressable
             accessibilityLabel={audio.playing ? 'Pause' : 'Play preview'}
-            onPress={() => (audio.playing ? player.pause() : player.play())}
+            onPress={() => {
+              if (audio.playing) player.pause();
+              else {
+                stopForPreview();
+                player.play();
+              }
+            }}
             style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center' }}
           >
-            <Ionicons name={audio.playing ? 'pause' : 'play'} size={20} color="#fff" style={{ marginLeft: audio.playing ? 0 : 2 }} />
+            <Ionicons name={audio.playing ? 'pause' : 'play'} size={20} color={t.accentInk} style={{ marginLeft: audio.playing ? 0 : 2 }} />
           </Pressable>
           <View style={{ flex: 1, gap: 4 }}>
             <Pressable
@@ -224,18 +234,18 @@ export default function SongScreen() {
             <>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
                 <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={{ color: t.text, fontWeight: '800', fontSize: 14.5 }} numberOfLines={1}>
+                  <Text style={{ color: t.text, fontFamily: F[800], fontSize: 14.5 }} numberOfLines={1}>
                     {selection.source === 'saved' ? 'Saved lyrics' : selection.source === 'edited' ? 'Your edit' : selection.label}
                   </Text>
                   <View style={{ flexDirection: 'row', gap: space(1.5) }}>
                     {selection.instrumental ? (
-                      <Tag text="INSTRUMENTAL" />
+                      <Tag text="Instrumental" />
                     ) : selection.synced ? (
-                      <Tag text="SYNCED" color={t.green} soft={t.greenSoft} />
+                      <Tag text="Synced" color={t.green} soft={t.greenSoft} />
                     ) : (
-                      <Tag text="PLAIN" />
+                      <Tag text="Plain" />
                     )}
-                    {selection.source === 'match' && <Tag text={`${Math.round(selection.score * 100)}% MATCH`} color={t.amber} soft={t.amberSoft} />}
+                    {selection.source === 'match' && <Tag text={`${Math.round(selection.score * 100)}% match`} color={t.lilac} soft={t.lilacSoft} />}
                   </View>
                 </View>
                 <Button
@@ -263,7 +273,7 @@ export default function SongScreen() {
           ) : (
             <View style={{ paddingVertical: space(6), alignItems: 'center', gap: space(2) }}>
               <Ionicons name="search-outline" size={28} color={t.faint} />
-              <Text style={{ color: t.text, fontWeight: '800', fontSize: 16 }}>No lyrics yet</Text>
+              <Text style={{ color: t.text, fontFamily: F[800], fontSize: 16 }}>No lyrics yet</Text>
               <Text style={{ color: t.muted, textAlign: 'center' }}>
                 {searchError ?? 'LRCLIB didn’t have this one. Try a different search, the web, or paste them yourself.'}
               </Text>
@@ -299,7 +309,7 @@ export default function SongScreen() {
                   >
                     <Ionicons name={active ? 'radio-button-on' : 'radio-button-off'} size={20} color={active ? t.accent : t.faint} />
                     <View style={{ flex: 1, gap: 3 }}>
-                      <Text style={{ color: t.text, fontWeight: '700' }} numberOfLines={1}>
+                      <Text style={{ color: t.text, fontFamily: F[700] }} numberOfLines={1}>
                         {c.trackName}
                       </Text>
                       <Text style={{ color: t.muted, fontSize: 12.5 }} numberOfLines={1}>
@@ -307,7 +317,7 @@ export default function SongScreen() {
                         {durDelta !== null && Math.abs(durDelta) > 3 ? `  (${durDelta > 0 ? '+' : ''}${durDelta}s)` : ''}
                       </Text>
                     </View>
-                    {c.instrumental ? <Tag text="INSTR." /> : c.syncedLyrics ? <Tag text="SYNCED" color={t.green} soft={t.greenSoft} /> : <Tag text="PLAIN" />}
+                    {c.instrumental ? <Tag text="Instrumental" /> : c.syncedLyrics ? <Tag text="Synced" color={t.green} soft={t.greenSoft} /> : <Tag text="Plain" />}
                   </Pressable>
                 );
               })}
@@ -382,7 +392,7 @@ function LyricsEditor({ value, onClose, onDone }: { value: string | null; onClos
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: t.bg, paddingTop: insets.top + space(2) }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space(2), gap: space(1) }}>
           <IconButton icon="close" label="Cancel" onPress={onClose} />
-          <Text style={{ flex: 1, color: t.text, fontWeight: '800', fontSize: 17 }}>Edit lyrics</Text>
+          <Text style={{ flex: 1, color: t.text, fontFamily: F[800], fontSize: 17 }}>Edit lyrics</Text>
           <Button small label="Use these" icon="checkmark" onPress={() => onDone(text)} disabled={!text.trim()} />
         </View>
         <Text style={{ color: t.muted, fontSize: 13, paddingHorizontal: space(5), paddingVertical: space(2) }}>

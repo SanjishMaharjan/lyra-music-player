@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import type { ComponentProps, ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text } from './Text';
 import type { LyricsStatus } from '../services/library';
-import { radius, space, useTheme, type Theme } from './theme';
+import { F, radius, space, useTheme, type Theme } from './theme';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -29,7 +30,7 @@ export function Button({
   const t = useTheme();
   const bg =
     variant === 'primary' ? t.accent : variant === 'secondary' ? t.raised : variant === 'danger' ? t.redSoft : 'transparent';
-  const fg = variant === 'primary' ? '#fff' : variant === 'danger' ? t.red : variant === 'ghost' ? t.accent : t.text;
+  const fg = variant === 'primary' ? t.accentInk : variant === 'danger' ? t.red : variant === 'ghost' ? t.accent : t.text;
   return (
     <Pressable
       accessibilityRole="button"
@@ -60,7 +61,7 @@ export function Button({
       ) : icon ? (
         <Ionicons name={icon} size={small ? 16 : 19} color={fg} />
       ) : null}
-      <Text style={{ color: fg, fontWeight: '700', fontSize: small ? 13 : 15.5 }}>{label}</Text>
+      <Text style={{ color: fg, fontFamily: F[700], fontSize: small ? 13 : 15.5 }}>{label}</Text>
     </Pressable>
   );
 }
@@ -100,7 +101,7 @@ export function IconButton({
 
 export const STATUS_META: Record<LyricsStatus, { label: string; icon: IconName; color: (t: Theme) => string; soft: (t: Theme) => string }> = {
   has: { label: 'Has lyrics', icon: 'checkmark-circle', color: (t) => t.green, soft: (t) => t.greenSoft },
-  found: { label: 'To review', icon: 'sparkles', color: (t) => t.amber, soft: (t) => t.amberSoft },
+  found: { label: 'To review', icon: 'sparkles', color: (t) => t.lilac, soft: (t) => t.lilacSoft },
   missing: { label: 'Not found', icon: 'close-circle', color: (t) => t.red, soft: (t) => t.redSoft },
   unknown: { label: 'No lyrics', icon: 'ellipse-outline', color: (t) => t.faint, soft: (t) => t.raised },
 };
@@ -118,7 +119,7 @@ export function StatusBadge({ status, compact }: { status: LyricsStatus; compact
   return (
     <View style={[styles.badge, { backgroundColor: m.soft(t) }]}>
       <Ionicons name={m.icon} size={14} color={m.color(t)} />
-      <Text style={{ color: m.color(t), fontWeight: '700', fontSize: 12.5 }}>{m.label}</Text>
+      <Text style={{ color: m.color(t), fontFamily: F[700], fontSize: 12.5 }}>{m.label}</Text>
     </View>
   );
 }
@@ -127,7 +128,7 @@ export function Tag({ text, color, soft }: { text: string; color?: string; soft?
   const t = useTheme();
   return (
     <View style={[styles.badge, { backgroundColor: soft ?? t.raised }]}>
-      <Text style={{ color: color ?? t.muted, fontWeight: '700', fontSize: 11.5, letterSpacing: 0.3 }}>{text}</Text>
+      <Text style={{ color: color ?? t.muted, fontFamily: F[700], fontSize: 12 }}>{text}</Text>
     </View>
   );
 }
@@ -149,9 +150,9 @@ export function Chip({ label, active, count, onPress }: { label: string; active:
         alignItems: 'center',
       }}
     >
-      <Text style={{ color: active ? t.bg : t.text, fontWeight: '600', fontSize: 13.5 }}>{label}</Text>
+      <Text style={{ color: active ? t.bg : t.text, fontFamily: F[600], fontSize: 13.5 }}>{label}</Text>
       {count !== undefined && (
-        <Text style={{ color: active ? t.bg : t.muted, fontWeight: '700', fontSize: 12, opacity: 0.8 }}>{count}</Text>
+        <Text style={{ color: active ? t.bg : t.muted, fontFamily: F[700], fontSize: 12, opacity: 0.8 }}>{count}</Text>
       )}
     </Pressable>
   );
@@ -179,7 +180,7 @@ export function SectionTitle({ children, right }: { children: ReactNode; right?:
   const t = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space(2.5) }}>
-      <Text style={{ color: t.muted, fontSize: 12.5, fontWeight: '800', letterSpacing: 1.1, textTransform: 'uppercase' }}>
+      <Text style={{ color: t.muted, fontSize: 15, fontFamily: F[700] }}>
         {children}
       </Text>
       {right}
@@ -194,7 +195,7 @@ export function EmptyState({ icon, title, body, action }: { icon: IconName; titl
       <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: t.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
         <Ionicons name={icon} size={32} color={t.accent} />
       </View>
-      <Text style={{ color: t.text, fontSize: 18, fontWeight: '800', textAlign: 'center' }}>{title}</Text>
+      <Text style={{ color: t.text, fontSize: 18, fontFamily: F[800], textAlign: 'center' }}>{title}</Text>
       <Text style={{ color: t.muted, fontSize: 14.5, textAlign: 'center', lineHeight: 21 }}>{body}</Text>
       {action}
     </View>

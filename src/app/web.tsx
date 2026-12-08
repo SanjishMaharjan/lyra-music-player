@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState, type ComponentType, type Ref } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, View } from 'react-native';
+import { Text, TextInput } from '../ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView as RNWebView, type WebViewMessageEvent, type WebViewNavigation, type WebViewProps } from 'react-native-webview';
 
@@ -10,10 +11,9 @@ type WebHandle = { goBack(): void; reload(): void; injectJavaScript(js: string):
 const WebView = RNWebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebHandle> }>;
 import { extractLyricsFromHtml } from '../lib/extract';
 import { isSyncedText } from '../lib/lrc';
-import { songKey } from '../lib/names';
 import { useStore } from '../store';
 import { Button, IconButton, Tag } from '../ui/components';
-import { radius, space, useTheme } from '../ui/theme';
+import { F, radius, space, useTheme } from '../ui/theme';
 
 const GRAB = `(function(){
   try {
@@ -27,7 +27,7 @@ export default function WebLyrics() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const web = useRef<WebHandle>(null);
-  const song = useStore((s) => s.songs.find((x) => songKey(x.id) === id));
+  const song = useStore((s) => s.songs.find((x) => x.key === id));
   const save = useStore((s) => s.save);
   const overwriteDefault = useStore((s) => s.settings.overwrite);
 
@@ -134,15 +134,15 @@ export default function WebLyrics() {
           <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space(2), gap: space(1) }}>
             <IconButton icon="close" label="Back to page" onPress={() => setDraft(null)} />
             <View style={{ flex: 1 }}>
-              <Text style={{ color: t.text, fontWeight: '800', fontSize: 17 }}>Check the lyrics</Text>
+              <Text style={{ color: t.text, fontFamily: F[800], fontSize: 17 }}>Check the lyrics</Text>
               <Text style={{ color: t.muted, fontSize: 12.5 }} numberOfLines={1}>
                 for {song?.title ?? 'this song'} · from {nav.host}
               </Text>
             </View>
           </View>
           <View style={{ flexDirection: 'row', gap: space(2), paddingHorizontal: space(5), paddingTop: space(3) }}>
-            <Tag text={fromSelection ? 'YOUR SELECTION' : 'AUTO-EXTRACTED'} color={t.amber} soft={t.amberSoft} />
-            <Tag text={draft && isSyncedText(draft) ? 'SYNCED' : 'PLAIN'} />
+            <Tag text={fromSelection ? 'Your selection' : 'Auto-extracted'} color={t.lilac} soft={t.lilacSoft} />
+            <Tag text={draft && isSyncedText(draft) ? 'Synced' : 'Plain'} />
           </View>
           <Text style={{ color: t.muted, fontSize: 13, paddingHorizontal: space(5), paddingTop: space(2) }}>
             Remove anything that isn’t lyrics (headings, ads, credits) before saving.

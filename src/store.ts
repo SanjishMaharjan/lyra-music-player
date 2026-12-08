@@ -1,8 +1,9 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { isSyncedText, toLrc } from './lib/lrc';
 import { isConfident } from './lib/match';
+import { songKey } from './lib/names';
+import { debouncedStorage } from './services/storage';
 import { saveLrc, scanLibrary, type ScanProgress, type Song, type LyricsStatus } from './services/library';
 import { findCandidates, lyricsText, type Candidate } from './services/lrclib';
 
@@ -198,7 +199,12 @@ export const useStore = create<State>()(
     }),
     {
       name: 'lyrics-finder',
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: createJSONStorage(() => debouncedStorage),
+      // older versions didn't store a route key per song
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<State>;
+        return { ...current, ...p, songs: (p.songs ?? []).map((s) => (s.key ? s : { ...s, key: songKey(s.id) })) };
+      },
       partialize: ({ rootUri, rootName, songs, pending, missing, settings, lastScan }) => ({
         rootUri,
         rootName,

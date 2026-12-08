@@ -325,3 +325,133 @@ function readWav(b: Uint8Array): Tags {
   }
   return tags;
 }
+
+// ---------- embedded cover art ----------
+export interface Picture {
+  mime: string;
+  data: Uint8Array;
+}
+
+const MAX_PICTURE = 6 * 1024 * 1024;
+
+function sniffMime(d: Uint8Array, fallback = 'image/jpeg'): string {
+  if (d[0] === 0x89 && d[1] === 0x50) return 'image/png';
+  if (d[0] === 0xff && d[1] === 0xd8) return 'image/jpeg';
+  return fallback;
+}
+
+/** Front cover (or first picture) embedded in ID3v2, FLAC or MP4 files. */
+export async function readPicture(read: ByteReader, size: number): Promise<Picture | null> {
+  try {
+    const head = await read(0, 16 * 1024);
+    if (ascii(head, 0, 3) === 'ID3') {
+      const tagSize = syncsafe(head, 6) + 10;
+      return id3Picture(await read(0, Math.min(tagSize, MAX_PICTURE + 64 * 1024)), head[3], head[5]);
+    }
+    if (ascii(head, 0, 4) === 'fLaC') return flacPicture(read);
+    if (ascii(head, 4, 8) === 'ftyp') return mp4Picture(read, size);
+  } catch {
+    // no art
+  }
+  return null;
+}
+
+export function id3Picture(buf: Uint8Array, ver: number, flags: number): Picture | null {
+  let p = 10;
+  if (flags & 0x40) p += ver === 4 ? syncsafe(buf, 10) : u32(buf, 10) + 4;
+  const end = Math.min(buf.length, syncsafe(buf, 6) + 10);
+  const idLen = ver === 2 ? 3 : 4;
+  const hdrLen = ver === 2 ? 6 : 10;
+  let first: Picture | null = null;
+  while (p + hdrLen <= end) {
+    const id = ascii(buf, p, p + idLen);
+    if (!/^[A-Z0-9]+$/.test(id)) break;
+    const len =
+      ver === 2 ? (buf[p + 3] << 16) | (buf[p + 4] << 8) | buf[p + 5] : ver === 4 ? syncsafe(buf, p + 4) : u32(buf, p + 4);
+    if (len <= 0) break;
+    if (id === 'APIC' || id === 'PIC') {
+      const b = buf.subarray(p + hdrLen, p + hdrLen + len);
+      const enc = b[0];
+      let q = 1;
+      let mime = 'image/jpeg';
+      if (id === 'PIC') q += 3;
+      else {
+        const z = b.indexOf(0, q);
+        mime = ascii(b, q, z) || mime;
+        q = z + 1;
+      }
+      const picType = b[q++];
+      // skip description (null-terminated; UTF-16 uses a double null)
+      if (enc === 1 || enc === 2) {
+        while (q + 1 < b.length && !(b[q] === 0 && b[q + 1] === 0)) q += 2;
+        q += 2;
+      } else {
+        while (q < b.length && b[q] !== 0) q++;
+        q += 1;
+      }
+      const data = b.subarray(q);
+      if (data.length > 100) {
+        const pic = { mime: sniffMime(data, mime.includes('/') ? mime : `image/${mime.toLowerCase()}`), data };
+        if (picType === 3) return pic; // front cover
+        first ??= pic;
+      }
+    }
+    p += hdrLen + len;
+  }
+  return first;
+}
+
+async function flacPicture(read: ByteReader): Promise<Picture | null> {
+  let p = 4;
+  for (let i = 0; i < 64; i++) {
+    const h = await read(p, 4);
+    if (h.length < 4) return null;
+    const last = h[0] & 0x80;
+    const type = h[0] & 0x7f;
+    const len = (h[1] << 16) | (h[2] << 8) | h[3];
+    if (type === 6 && len < MAX_PICTURE) {
+      const b = await read(p + 4, len);
+      let q = 4;
+      const mimeLen = u32(b, q);
+      const mime = ascii(b, q + 4, q + 4 + mimeLen);
+      q += 4 + mimeLen;
+      q += 4 + u32(b, q); // description
+      q += 16; // width, height, depth, colours
+      const dataLen = u32(b, q);
+      const data = b.subarray(q + 4, q + 4 + dataLen);
+      return { mime: sniffMime(data, mime || 'image/jpeg'), data };
+    }
+    p += 4 + len;
+    if (last) break;
+  }
+  return null;
+}
+
+async function mp4Picture(read: ByteReader, size: number): Promise<Picture | null> {
+  let p = 0;
+  while (p + 8 <= size) {
+    const h = await read(p, 16);
+    let len = u32(h, 0);
+    if (len === 1) len = u32(h, 8) * 2 ** 32 + u32(h, 12);
+    else if (len === 0) len = size - p;
+    if (len < 8) break;
+    if (ascii(h, 4, 8) === 'moov') {
+      const moov = await read(p, Math.min(len, 12 * 1024 * 1024));
+      let pic: Picture | null = null;
+      const walk = (s: number, e: number, path: string[]) =>
+        children(moov, s, e, (type, cs, ce) => {
+          if (pic) return;
+          if (type === 'meta') return walk(cs + 4, ce, [...path, type]);
+          if (['udta', 'ilst', 'covr'].includes(type)) return walk(cs, ce, [...path, type]);
+          if (type === 'data' && path[path.length - 1] === 'covr') {
+            const data = moov.subarray(cs + 8, ce);
+            pic = { mime: sniffMime(data), data };
+          }
+        });
+      walk(8, moov.length, ['moov']);
+      return pic;
+    }
+    p += len;
+  }
+  return null;
+}

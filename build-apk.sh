@@ -49,15 +49,17 @@ yes | "$SDKMANAGER" --licenses >/dev/null || true
 
 # 3. JavaScript dependencies ---------------------------------------------------
 cd "$PROJECT_DIR"
-step "Installing npm packages"
-if [ ! -d node_modules/expo ]; then
-  npm config set fetch-retries 5
-  npm config set fetch-retry-maxtimeout 120000
-  npm install --legacy-peer-deps \
-    || npm install --legacy-peer-deps --registry=https://registry.npmmirror.com \
-    || die "npm install failed — check your internet and re-run this script."
-else
-  echo "Already installed."
+step "Installing npm packages (quick when nothing changed)"
+npm config set fetch-retries 5
+npm config set fetch-retry-maxtimeout 120000
+npm install --legacy-peer-deps \
+  || npm install --legacy-peer-deps --registry=https://registry.npmmirror.com \
+  || die "npm install failed — check your internet and re-run this script."
+
+# app.json changes (version, plugins) need a fresh native project
+if [ -d android ] && [ app.json -nt android/app/build.gradle ]; then
+  echo "app.json changed since the last build — regenerating the Android project."
+  rm -rf android
 fi
 
 # 4. Native Android project ----------------------------------------------------

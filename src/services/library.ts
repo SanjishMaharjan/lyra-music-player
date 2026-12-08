@@ -1,5 +1,5 @@
 import { Directory, File, FileMode } from 'expo-file-system';
-import { baseName, extOf, isAudio, isLrc, nameFromUri, parseFilename } from '../lib/names';
+import { baseName, extOf, isAudio, isLrc, nameFromUri, parseFilename, songKey } from '../lib/names';
 import { readTags } from '../lib/tags';
 
 export type LyricsStatus = 'has' | 'found' | 'missing' | 'unknown';
@@ -7,6 +7,8 @@ export type LyricsStatus = 'has' | 'found' | 'missing' | 'unknown';
 export interface Song {
   /** content:// uri of the audio file — also the stable id */
   id: string;
+  /** short url-safe id for routes */
+  key: string;
   fileName: string;
   /** folder uri (SAF) where the .lrc goes */
   dirUri: string;
@@ -88,7 +90,7 @@ export async function scanLibrary(
         songs.push(await readSong(f, fileName, size, dir.uri, folderName, lrcUri));
       }
       onProgress({ folders, songs: songs.length, current: fileName });
-      if (songs.length % 10 === 0) await tick();
+      if (songs.length % 4 === 0) await tick();
     }
     onProgress({ folders, songs: songs.length });
     await tick();
@@ -128,6 +130,7 @@ async function readSong(
   const junkArtist = (a?: string) => (!a || /^(unknown|<unknown>|various artists?)$/i.test(a) ? undefined : a);
   return {
     id: f.uri,
+    key: songKey(f.uri),
     fileName,
     dirUri,
     folderName,

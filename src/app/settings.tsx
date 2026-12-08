@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Alert, Linking, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Switch, View } from 'react-native';
+import { Text } from '../ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pickMusicFolder } from '../services/library';
 import { useStore, type ThemePref } from '../store';
 import { Card, IconButton, SectionTitle, type IconName } from '../ui/components';
-import { radius, space, useTheme } from '../ui/theme';
+import { F, radius, space, useTheme } from '../ui/theme';
 
 export default function Settings() {
   const t = useTheme();
@@ -31,7 +32,7 @@ export default function Settings() {
     <View style={{ flex: 1 }}>
       <View style={{ paddingTop: insets.top + space(1), paddingHorizontal: space(2), flexDirection: 'row', alignItems: 'center' }}>
         <IconButton icon="chevron-down" label="Close" onPress={() => router.back()} />
-        <Text style={{ color: t.text, fontSize: 20, fontWeight: '900', marginLeft: space(1) }}>Settings</Text>
+        <Text style={{ color: t.text, fontSize: 20, fontFamily: F[800], marginLeft: space(1) }}>Settings</Text>
       </View>
       <ScrollView contentContainerStyle={{ padding: space(4), paddingBottom: insets.bottom + space(10), gap: space(6) }}>
         <View>
@@ -80,7 +81,7 @@ export default function Settings() {
                 onPress={() => update({ theme: p })}
                 style={{ flex: 1, paddingVertical: space(2.5), borderRadius: radius.pill, backgroundColor: settings.theme === p ? t.text : 'transparent', alignItems: 'center' }}
               >
-                <Text style={{ color: settings.theme === p ? t.bg : t.text, fontWeight: '700', textTransform: 'capitalize' }}>{p}</Text>
+                <Text style={{ color: settings.theme === p ? t.bg : t.text, fontFamily: F[700], textTransform: 'capitalize' }}>{p}</Text>
               </Pressable>
             ))}
           </View>
@@ -120,7 +121,7 @@ function Row({ icon, title, subtitle, right, onPress, danger }: { icon: IconName
     >
       <Ionicons name={icon} size={20} color={danger ? t.red : t.accent} />
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color: danger ? t.red : t.text, fontWeight: '700', fontSize: 15 }}>{title}</Text>
+        <Text style={{ color: danger ? t.red : t.text, fontFamily: F[700], fontSize: 15 }}>{title}</Text>
         {subtitle && <Text style={{ color: t.muted, fontSize: 12.5 }}>{subtitle}</Text>}
       </View>
       {right ?? (onPress ? <Ionicons name="chevron-forward" size={18} color={t.faint} /> : null)}

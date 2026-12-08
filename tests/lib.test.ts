@@ -168,3 +168,17 @@ test('queryFor cleans tag titles and splits "Artist: Title" when artist is unkno
   assert.deepEqual(queryFor({ title: 'Anson Seabra(Lyrics)', artist: 'X' }), { title: 'Anson Seabra', artist: 'X' });
   assert.deepEqual(queryFor({ title: 'Alter Bridge: Open Your Eyes (Official Video)' }), { artist: 'Alter Bridge', title: 'Open Your Eyes' });
 });
+
+test('ID3 APIC front cover is extracted', async () => {
+  const { id3Picture } = await import('../src/lib/tags');
+  const img = new Uint8Array([0xff, 0xd8, ...new Array(200).fill(9)]);
+  const body = [0, ...Buffer.from('image/jpeg'), 0, 3, ...Buffer.from('cover'), 0, ...img];
+  const len = body.length;
+  const frame = [...Buffer.from('APIC'), (len >> 24) & 255, (len >> 16) & 255, (len >> 8) & 255, len & 255, 0, 0, ...body];
+  const size = frame.length;
+  const head = [...Buffer.from('ID3'), 3, 0, 0, (size >> 21) & 127, (size >> 14) & 127, (size >> 7) & 127, size & 127];
+  const pic = id3Picture(new Uint8Array([...head, ...frame]), 3, 0)!;
+  assert.equal(pic.mime, 'image/jpeg');
+  assert.equal(pic.data.length, img.length);
+  assert.equal(pic.data[0], 0xff);
+});

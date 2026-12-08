@@ -1,13 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
+import { memo, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { FlatList, Pressable, RefreshControl, View } from 'react-native';
+import { Text, TextInput } from '../../ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
-import { normalize } from '../lib/match';
-import { songKey } from '../lib/names';
-import { pickMusicFolder, type Song } from '../services/library';
-import { statusOf, useStore } from '../store';
+import { normalize } from '../../lib/match';
+import { type Song } from '../../services/library';
+import { statusOf, useStore } from '../../store';
 import {
   Button,
   Card,
@@ -17,68 +17,12 @@ import {
   ProgressBar,
   StatusBadge,
   formatDuration,
-} from '../ui/components';
-import { radius, space, useTheme } from '../ui/theme';
+} from '../../ui/components';
+import { F, radius, space, useTheme } from '../../ui/theme';
 
 type Filter = 'all' | 'missing' | 'review' | 'done';
 
-export default function Home() {
-  const rootUri = useStore((s) => s.rootUri);
-  return rootUri ? <Library /> : <Onboarding />;
-}
-
-function Onboarding() {
-  const t = useTheme();
-  const insets = useSafeAreaInsets();
-  const setRoot = useStore((s) => s.setRoot);
-  const scan = useStore((s) => s.scan);
-  const [busy, setBusy] = useState(false);
-
-  const pick = async () => {
-    setBusy(true);
-    const dir = await pickMusicFolder();
-    setBusy(false);
-    if (!dir) return;
-    setRoot(dir.uri, dir.name);
-    scan();
-  };
-
-  return (
-    <View style={{ flex: 1, paddingTop: insets.top + space(10), paddingBottom: insets.bottom + space(6), paddingHorizontal: space(6) }}>
-      <View style={{ flex: 1, justifyContent: 'center', gap: space(5) }}>
-        <View style={{ width: 84, height: 84, borderRadius: 26, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-8deg' }] }}>
-          <Ionicons name="musical-notes" size={42} color="#fff" />
-        </View>
-        <Text style={{ color: t.text, fontSize: 38, fontWeight: '900', letterSpacing: -1, lineHeight: 42 }}>
-          Lyrics for{'\n'}every song{'\n'}you own.
-        </Text>
-        <Text style={{ color: t.muted, fontSize: 16, lineHeight: 24 }}>
-          Pick your music folder. Lyrics Finder looks up each song, lets you check the match, and saves a
-          <Text style={{ color: t.text, fontWeight: '700' }}> .lrc </Text>
-          file beside it — Mi Music shows it automatically, synced line by line.
-        </Text>
-        <View style={{ gap: space(3), marginTop: space(2) }}>
-          {[
-            ['folder-open-outline', 'Only reads your songs — never changes them'],
-            ['sparkles-outline', 'Synced lyrics from LRCLIB, web search as backup'],
-            ['eye-outline', 'You approve anything uncertain before saving'],
-          ].map(([icon, text]) => (
-            <View key={text} style={{ flexDirection: 'row', gap: space(3), alignItems: 'center' }}>
-              <Ionicons name={icon as any} size={20} color={t.accent} />
-              <Text style={{ color: t.text, fontSize: 14.5, flex: 1 }}>{text}</Text>
-            </View>
-          ))}
-        </View>
-      </View>
-      <Button label="Choose music folder" icon="folder-open" onPress={pick} loading={busy} />
-      <Text style={{ color: t.faint, fontSize: 12.5, textAlign: 'center', marginTop: space(3) }}>
-        Tip: choose the “Music” folder (or wherever your songs live).
-      </Text>
-    </View>
-  );
-}
-
-function Library() {
+export default function LyricsTab() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { songs, pending, missing, rootName, scanning, scanProgress, batch, lastScan } = useStore(
@@ -116,17 +60,19 @@ function Library() {
     return c;
   }, [songs, pending, missing]);
 
+  const index = useMemo(() => new Map(songs.map((s) => [s.id, normalize(`${s.title} ${s.artist ?? ''} ${s.fileName}`)])), [songs]);
+  const deferredQuery = useDeferredValue(query);
   const visible = useMemo(() => {
-    const q = normalize(query);
+    const q = normalize(deferredQuery);
     return songs.filter((s) => {
       const st = statusOf(s, { pending, missing });
       if (filter === 'done' && st !== 'has') return false;
       if (filter === 'review' && st !== 'found') return false;
       if (filter === 'missing' && (st === 'has' || st === 'found')) return false;
-      if (q && !normalize(`${s.title} ${s.artist ?? ''} ${s.fileName}`).includes(q)) return false;
+      if (q && !index.get(s.id)!.includes(q)) return false;
       return true;
     });
-  }, [songs, pending, missing, filter, query]);
+  }, [songs, pending, missing, filter, deferredQuery, index]);
 
   const coverage = counts.all ? counts.done / counts.all : 0;
   const toFind = songs.filter((s) => !s.lrcUri && !pending[s.id]).length;
@@ -135,7 +81,7 @@ function Library() {
     <View style={{ gap: space(4), paddingBottom: space(3) }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <View style={{ flex: 1 }}>
-          <Text style={{ color: t.text, fontSize: 32, fontWeight: '900', letterSpacing: -0.8 }}>Lyrics</Text>
+          <Text style={{ color: t.text, fontSize: 32, fontFamily: F[800], letterSpacing: -0.8 }}>Lyrics</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
             <Ionicons name="folder" size={13} color={t.muted} />
             <Text style={{ color: t.muted, fontSize: 13.5 }} numberOfLines={1}>
@@ -150,7 +96,7 @@ function Library() {
       <Card style={{ gap: space(3.5) }}>
         {scanning ? (
           <View style={{ gap: space(2) }}>
-            <Text style={{ color: t.text, fontWeight: '800', fontSize: 16 }}>Scanning your music…</Text>
+            <Text style={{ color: t.text, fontFamily: F[800], fontSize: 16 }}>Scanning your music…</Text>
             <Text style={{ color: t.muted, fontSize: 13 }} numberOfLines={1}>
               {scanProgress?.songs ?? 0} songs in {scanProgress?.folders ?? 0} folders
               {scanProgress?.current ? ` · ${scanProgress.current}` : ''}
@@ -160,8 +106,8 @@ function Library() {
         ) : batch.running ? (
           <View style={{ gap: space(2.5) }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
-              <Text style={{ color: t.text, fontWeight: '800', fontSize: 16 }}>Finding lyrics…</Text>
-              <Text style={{ color: t.muted, fontWeight: '700' }}>
+              <Text style={{ color: t.text, fontFamily: F[800], fontSize: 16 }}>Finding lyrics…</Text>
+              <Text style={{ color: t.muted, fontFamily: F[700] }}>
                 {batch.done}/{batch.total}
               </Text>
             </View>
@@ -173,9 +119,9 @@ function Library() {
           <>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(4) }}>
               <View style={{ flex: 1, gap: 6 }}>
-                <Text style={{ color: t.text, fontSize: 28, fontWeight: '900' }}>
+                <Text style={{ color: t.text, fontSize: 28, fontFamily: F[800] }}>
                   {Math.round(coverage * 100)}%
-                  <Text style={{ color: t.muted, fontSize: 14, fontWeight: '600' }}> have lyrics</Text>
+                  <Text style={{ color: t.muted, fontSize: 14, fontFamily: F[600] }}> have lyrics</Text>
                 </Text>
                 <ProgressBar value={coverage} color={t.green} height={8} />
               </View>
@@ -186,7 +132,7 @@ function Library() {
             ) : counts.review > 0 ? (
               <Button label={`Review ${counts.review} match${counts.review === 1 ? '' : 'es'}`} icon="eye" onPress={() => setFilter('review')} />
             ) : songs.length ? (
-              <Text style={{ color: t.green, fontWeight: '700' }}>All songs have lyrics 🎉</Text>
+              <Text style={{ color: t.green, fontFamily: F[700] }}>All songs have lyrics 🎉</Text>
             ) : null}
           </>
         )}
@@ -231,8 +177,10 @@ function Library() {
           />
         )
       }
-      contentContainerStyle={{ paddingTop: insets.top + space(4), paddingBottom: insets.bottom + space(8), paddingHorizontal: space(4) }}
-      ItemSeparatorComponent={() => <View style={{ height: space(1.5) }} />}
+      contentContainerStyle={{ paddingTop: insets.top + space(4), paddingBottom: space(6), paddingHorizontal: space(4) }}
+      getItemLayout={(_, i) => ({ length: ROW + GAP, offset: (ROW + GAP) * i, index: i })}
+      removeClippedSubviews
+      ItemSeparatorComponent={Gap}
       refreshControl={<RefreshControl refreshing={false} onRefresh={scan} tintColor={t.accent} colors={[t.accent]} />}
       keyboardShouldPersistTaps="handled"
       initialNumToRender={20}
@@ -246,7 +194,7 @@ function BatchStats() {
   const b = useStore((s) => s.batch);
   const items: [string, number, string][] = [
     ['Saved', b.saved, t.green],
-    ['To review', b.review, t.amber],
+    ['To review', b.review, t.lilac],
     ['Not found', b.missing, t.red],
   ];
   if (b.failed) items.push(['Errors', b.failed, t.muted]);
@@ -257,7 +205,7 @@ function BatchStats() {
         <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
           <Text style={{ color: t.muted, fontSize: 13 }}>
-            <Text style={{ color: t.text, fontWeight: '800' }}>{n}</Text> {label}
+            <Text style={{ color: t.text, fontFamily: F[800] }}>{n}</Text> {label}
           </Text>
         </View>
       ))}
@@ -271,25 +219,30 @@ function BatchStats() {
   );
 }
 
-function SongRow({ song }: { song: Song }) {
+const ROW = 64;
+const GAP = 6;
+const Gap = () => <View style={{ height: GAP }} />;
+
+const SongRow = memo(function SongRow({ song }: { song: Song }) {
   const t = useTheme();
   const status = useStore((s) => statusOf(song, s));
   const pending = useStore((s) => s.pending[song.id]);
   return (
     <Pressable
-      onPress={() => router.push({ pathname: '/song/[id]', params: { id: songKey(song.id) } })}
+      onPress={() => router.push({ pathname: '/song/[id]', params: { id: song.key } })}
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
         gap: space(3),
-        padding: space(3),
+        height: ROW,
+        paddingHorizontal: space(3),
         borderRadius: radius.md,
         backgroundColor: pressed ? t.raised : t.surface,
       })}
     >
       <StatusBadge status={status} compact />
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color: t.text, fontSize: 15.5, fontWeight: '700' }} numberOfLines={1}>
+        <Text style={{ color: t.text, fontSize: 15.5, fontFamily: F[700] }} numberOfLines={1}>
           {song.title}
         </Text>
         <Text style={{ color: t.muted, fontSize: 13 }} numberOfLines={1}>
@@ -300,4 +253,4 @@ function SongRow({ song }: { song: Song }) {
       <Ionicons name="chevron-forward" size={18} color={t.faint} />
     </Pressable>
   );
-}
+});
