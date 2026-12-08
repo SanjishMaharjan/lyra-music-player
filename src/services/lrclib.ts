@@ -3,8 +3,8 @@ import { queryFor } from '../lib/names';
 
 const BASE = 'https://lrclib.net/api';
 const HEADERS = {
-  'Lrclib-Client': 'LyricsFinder/1.0 (https://github.com/SanjishMaharjan)',
-  'User-Agent': 'LyricsFinder/1.0 (https://github.com/SanjishMaharjan)',
+  'Lrclib-Client': 'Lyra/1.2 (https://github.com/SanjishMaharjan)',
+  'User-Agent': 'Lyra/1.2 (https://github.com/SanjishMaharjan)',
 };
 
 export interface LrclibRecord {

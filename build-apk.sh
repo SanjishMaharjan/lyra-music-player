@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Lyrics Finder APK on Linux without Android Studio.
+# Build the Lyra APK on Linux without Android Studio.
 # Usage (from the project folder):  bash build-apk.sh
 # Safe to re-run: every step skips work that is already done.
 set -euo pipefail
@@ -78,7 +78,7 @@ for attempt in 1 2 3; do
 done
 
 VERSION=$(node -p "require('../app.json').expo.version")
-OUT="$PROJECT_DIR/LyricsFinder-$VERSION.apk"
+OUT="$PROJECT_DIR/Lyra-$VERSION.apk"
 cp app/build/outputs/apk/release/app-release.apk "$OUT"
 
 step "Done!"

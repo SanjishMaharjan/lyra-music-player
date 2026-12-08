@@ -42,20 +42,20 @@ jobs:
       - name: Rename APK
         run: |
           VERSION=$(node -p "require('./app.json').expo.version")
-          cp android/app/build/outputs/apk/release/app-release.apk "LyricsFinder-$VERSION.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "Lyra-$VERSION.apk"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Keep APK as a build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LyricsFinder-${{ env.VERSION }}
-          path: LyricsFinder-*.apk
+          name: Lyra-${{ env.VERSION }}
+          path: Lyra-*.apk
 
       - name: Publish to Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}-build${{ github.run_number }}
-          name: Lyrics Finder ${{ env.VERSION }} (build ${{ github.run_number }})
+          name: Lyra ${{ env.VERSION }} (build ${{ github.run_number }})
           body: Download the .apk below on your phone and tap it to install.
-          files: LyricsFinder-*.apk
+          files: Lyra-*.apk
           make_latest: true

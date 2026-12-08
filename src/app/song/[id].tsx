@@ -127,7 +127,7 @@ export default function SongScreen() {
           { text: 'Replace', style: 'destructive', onPress: () => doSave(true) },
         ]);
       } else {
-        Alert.alert('Couldn’t save', 'Lyrics Finder may have lost access to this folder. Choose the folder again in Settings.');
+        Alert.alert('Couldn’t save', 'Lyra may have lost access to this folder. Choose the folder again in Settings.');
       }
     } finally {
       setSaving(false);

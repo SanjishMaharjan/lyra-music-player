@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 import { Alert, Linking, Pressable, ScrollView, Switch, View } from 'react-native';
 import { Text } from '../ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Constants from 'expo-constants';
+import { AUTHOR } from '../author';
 import { pickMusicFolder } from '../services/library';
 import { useStore, type ThemePref } from '../store';
 import { Card, IconButton, SectionTitle, type IconName } from '../ui/components';
@@ -104,6 +106,10 @@ export default function Settings() {
         <View>
           <SectionTitle>About</SectionTitle>
           <Card style={{ padding: 0 }}>
+            <Row icon="musical-notes" title="About Lyra" subtitle={`Version ${Constants.expoConfig?.version ?? ''}, features and credits`} onPress={() => router.push('/about')} />
+            <Divider />
+            <Row icon="logo-github" title={`Made by ${AUTHOR.name}`} subtitle="github.com/SanjishMaharjan" onPress={() => Linking.openURL(AUTHOR.github)} />
+            <Divider />
             <Row icon="heart-outline" title="Lyrics by LRCLIB" subtitle="Free, community-run lyrics database" onPress={() => Linking.openURL('https://lrclib.net')} />
             <Divider />
             <Row

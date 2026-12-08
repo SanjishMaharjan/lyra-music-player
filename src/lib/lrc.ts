@@ -72,7 +72,7 @@ export function toLrc(meta: LrcMeta, lyrics: string | { instrumental: true }): s
     const d = Math.round(meta.duration);
     head.push(`[length:${Math.floor(d / 60)}:${String(d % 60).padStart(2, '0')}]`);
   }
-  head.push('[by:Lyrics Finder]');
+  head.push('[by:Lyra]');
   const body =
     typeof lyrics === 'string' ? lyrics.replace(/\r/g, '').trim() : `[00:00.00]${INSTRUMENTAL_LINE}`;
   return head.join('\n') + '\n' + body + '\n';

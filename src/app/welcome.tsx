@@ -29,6 +29,7 @@ export default function Welcome() {
   return (
     <View style={{ flex: 1, paddingTop: insets.top + space(14), paddingBottom: insets.bottom + space(6), paddingHorizontal: space(6) }}>
       <View style={{ flex: 1, gap: space(6) }}>
+        <Text style={{ color: t.text, fontSize: 22, fontFamily: F[800], letterSpacing: -0.5 }}>Lyra</Text>
         {/* stacked lyric lines: the last one lit, like the playing line */}
         <View style={{ gap: space(1) }}>
           {['Every song you own,', 'every word', 'in time.'].map((line, i) => (
@@ -47,8 +48,8 @@ export default function Welcome() {
           ))}
         </View>
         <Text style={{ color: t.muted, fontSize: 17, lineHeight: 26, maxWidth: 340 }}>
-          Play the music on your phone and follow along with synced lyrics. Lyrics are saved next to each song, so Mi
-          Music shows them too.
+          A music player for the songs on your phone. Lyra finds synced lyrics for your library and lights up each line as
+          it’s sung.
         </Text>
         <View style={{ gap: space(3.5) }}>
           {(

@@ -72,7 +72,7 @@ export default function WebLyrics() {
           { text: 'Replace', style: 'destructive', onPress: () => doSave(true) },
         ]);
       } else {
-        Alert.alert('Couldn’t save', 'Lyrics Finder may have lost access to this folder.');
+        Alert.alert('Couldn’t save', 'Lyra may have lost access to this folder.');
       }
     } finally {
       setSaving(false);

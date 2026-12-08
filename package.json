@@ -1,5 +1,5 @@
 {
-  "name": "lyrics-finder",
+  "name": "lyra-music-player",
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
@@ -39,5 +39,7 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
-  "private": true
+  "private": true,
+  "description": "Lyra: an offline music player for the songs on your phone, with synced lyrics.",
+  "author": "Sanjish Maharjan (https://github.com/SanjishMaharjan)"
 }
