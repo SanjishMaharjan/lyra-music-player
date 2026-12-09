@@ -43,3 +43,8 @@ yarn-error.*
 # built APKs
 *.apk
 *.aab
+
+# chord server
+server/.cache/
+server/.venv/
+__pycache__/
