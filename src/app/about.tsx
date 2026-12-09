@@ -23,6 +23,7 @@ const FEATURES: { group: string; items: [IconName, string, string][] }[] = [
   {
     group: 'Lyrics',
     items: [
+      ['musical-notes-outline', 'Guitar chords', 'Chords in time with the song, with finger diagrams, transpose and capo'],
       ['text-outline', 'Synced lyrics', 'The current line lights up as the song plays; tap any line to jump there'],
       ['sparkles-outline', 'Find lyrics for your whole library', 'Matches from LRCLIB by title, artist and length'],
       ['globe-outline', 'Web fallback', 'Pull lyrics from any page when LRCLIB doesn’t have the song'],

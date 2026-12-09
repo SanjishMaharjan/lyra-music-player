@@ -48,3 +48,8 @@ yarn-error.*
 server/.cache/
 server/.venv/
 __pycache__/
+
+# chord server
+server/.cache/
+server/.venv/
+__pycache__/

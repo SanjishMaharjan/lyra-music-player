@@ -26,6 +26,11 @@ Lyra plays the music you already have on your Android phone (no streaming, no ac
 - **Genres**: browse by genre (read from your files' tags)
 - **Open in YouTube Music**: search the current song in the YouTube Music app
 
+### Chords
+- **Play along**: the current chord with a guitar finger diagram, the next chord, and chords above synced lyrics
+- **Transpose and capo**, remembered per song; sharps or flats
+- Chords come from a small self-hosted **chord server** ([`server/`](server/README.md)) using the BTC model or a lightweight detector; results are saved on the phone
+
 ### Playlists
 - Create, rename, delete and reorder playlists; add songs from anywhere
 - **Liked songs** (heart in the player) and **Recently played**
@@ -75,7 +80,8 @@ The script installs Java 17 and the Android command-line SDK if they're missing,
 
 ```
 src/app/        screens: Songs, Playlists, Lyrics tabs, Now Playing, playlist, song review, web, settings, about
-src/lib/        pure logic, unit tested: tags, .lrc, matching, HTML extraction
+src/lib/        pure logic, unit tested: tags, .lrc, matching, HTML extraction, chords, playback window
+server/         chord server (FastAPI + BTC / librosa), with its own tests
 src/services/   LRCLIB client, folder scanning and saving, cover art cache, storage
 src/player.ts   playback engine (queue, shuffle, repeat, sleep timer, lock screen)
 src/music.ts    playlists, liked songs, recently played

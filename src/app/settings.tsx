@@ -1,14 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Alert, Linking, Pressable, ScrollView, Switch, View } from 'react-native';
-import { Text } from '../ui/Text';
+import { Text, TextInput } from '../ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { AUTHOR } from '../author';
+import { checkServer } from '../services/chords';
 import { pickMusicFolder, requestMusicPermission } from '../services/library';
 import { useStore, type ThemePref } from '../store';
-import { Card, IconButton, SectionTitle, type IconName } from '../ui/components';
+import { Button, Card, IconButton, SectionTitle, type IconName } from '../ui/components';
 import { F, radius, space, useTheme } from '../ui/theme';
 
 export default function Settings() {
@@ -162,6 +163,8 @@ export default function Settings() {
           </Card>
         </View>
 
+        <ChordSettings />
+
         <View>
           <SectionTitle>Finding lyrics</SectionTitle>
           <Card style={{ padding: 0 }}>
@@ -252,4 +255,71 @@ function Row({ icon, title, subtitle, right, onPress, danger }: { icon: IconName
 function Divider() {
   const t = useTheme();
   return <View style={{ height: 1, backgroundColor: t.border, marginLeft: space(13) }} />;
+}
+
+function ChordSettings() {
+  const t = useTheme();
+  const settings = useStore((s) => s.settings);
+  const update = useStore((s) => s.updateSettings);
+  const [server, setServer] = useState(settings.chordServer);
+  const [token, setToken] = useState(settings.chordToken);
+  const [status, setStatus] = useState<'idle' | 'checking' | 'ok' | 'fail'>('idle');
+  const [engine, setEngine] = useState<string | undefined>();
+
+  const save = () => update({ chordServer: server.trim(), chordToken: token.trim() });
+  const test = async () => {
+    save();
+    setStatus('checking');
+    const r = await checkServer();
+    setEngine(r.engine);
+    setStatus(r.ok ? 'ok' : 'fail');
+  };
+  const input = { color: t.text, fontSize: 15, backgroundColor: t.raised, borderRadius: radius.md, paddingHorizontal: space(3.5), paddingVertical: space(3) };
+
+  return (
+    <View>
+      <SectionTitle>Chords</SectionTitle>
+      <Card style={{ gap: space(3) }}>
+        <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19 }}>
+          Lyra finds chords with a small chord server you run on your laptop or host for free (see server/README.md in the project).
+        </Text>
+        <TextInput
+          value={server}
+          onChangeText={setServer}
+          onBlur={save}
+          placeholder="Server address, e.g. http://192.168.1.20:8000"
+          placeholderTextColor={t.faint}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          accessibilityLabel="Chord server address"
+          style={input}
+        />
+        <TextInput
+          value={token}
+          onChangeText={setToken}
+          onBlur={save}
+          placeholder="Access token (optional)"
+          placeholderTextColor={t.faint}
+          autoCapitalize="none"
+          autoCorrect={false}
+          secureTextEntry
+          accessibilityLabel="Chord server access token"
+          style={input}
+        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(3) }}>
+          <Button small variant="secondary" icon="pulse" label="Test connection" loading={status === 'checking'} disabled={!server.trim()} onPress={test} />
+          {status === 'ok' && <Text style={{ color: t.green, flex: 1 }}>Connected{engine ? ` (${engine})` : ''}</Text>}
+          {status === 'fail' && <Text style={{ color: t.red, flex: 1 }}>Can’t reach it. Same Wi-Fi? Server running?</Text>}
+        </View>
+      </Card>
+      <Card style={{ padding: 0, marginTop: space(3) }}>
+        <Row
+          icon="text-outline"
+          title="Show flats (B♭) instead of sharps (A♯)"
+          right={<Switch value={settings.chordFlats} onValueChange={(v) => update({ chordFlats: v })} trackColor={{ true: t.accent }} thumbColor="#fff" />}
+        />
+      </Card>
+    </View>
+  );
 }

@@ -9,7 +9,9 @@ import { cycleRepeat, next, previous, removeFromQueue, seekTo, setSleepTimer, sk
 import { Sheet, SheetItem, openAddToPlaylist, toast } from '../ui/overlays';
 import { readLrc, type Song } from '../services/library';
 import { useStore } from '../store';
+import { useChords } from '../services/chords';
 import { Artwork } from '../ui/Artwork';
+import { ChordStage } from '../ui/ChordStage';
 import { Button, IconButton, formatDuration } from '../ui/components';
 import { Equalizer } from '../ui/Equalizer';
 import { LyricsView } from '../ui/LyricsView';
@@ -24,8 +26,9 @@ export default function NowPlaying() {
   const source = usePlayer((s) => s.source);
   const song = useStore((s) => (id ? s.songs.find((x) => x.id === id) : undefined));
   const [lyrics, setLyrics] = useState<string | null>(null);
-  const [mode, setMode] = useState<'art' | 'lyrics'>('art');
+  const [mode, setMode] = useState<'art' | 'lyrics' | 'chords'>('art');
   const [queueOpen, setQueueOpen] = useState(false);
+  const hasChords = useChords((st) => (song ? !!st.has[song.key] : false));
   const [moreOpen, setMoreOpen] = useState(false);
   const [sleepOpen, setSleepOpen] = useState(false);
   const userPicked = useRef(false);
@@ -74,7 +77,7 @@ export default function NowPlaying() {
 
   const [tint] = tintFor(song.key);
   const artSize = Math.min(width - space(14), 380);
-  const switchMode = (m: 'art' | 'lyrics') => {
+  const switchMode = (m: 'art' | 'lyrics' | 'chords') => {
     userPicked.current = true;
     setMode(m);
   };
@@ -114,7 +117,7 @@ export default function NowPlaying() {
               <TitleBlock song={song} small />
               <LikeButton id={song.id} />
             </View>
-            {lyrics ? <StageLyrics text={lyrics} /> : <NoLyrics song={song} />}
+            {mode === 'chords' ? <ChordStage song={song} lyrics={lyrics} /> : lyrics ? <StageLyrics text={lyrics} /> : <NoLyrics song={song} />}
           </View>
         )}
       </View>
@@ -131,10 +134,11 @@ export default function NowPlaying() {
         )}
         <Seekbar />
         <Controls />
-        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space(3) }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space(1.5) }}>
           <Pill icon="image-outline" label="Cover" active={mode === 'art'} onPress={() => switchMode('art')} />
           <Pill icon="text" label="Lyrics" active={mode === 'lyrics'} onPress={() => switchMode('lyrics')} dot={!!song.lrcUri} />
-          <Pill icon="list" label="Up next" active={false} onPress={() => setQueueOpen(true)} />
+          <Pill icon="musical-notes" label="Chords" active={mode === 'chords'} onPress={() => switchMode('chords')} dot={hasChords} />
+          <Pill icon="list" label="" a11y="Up next" active={false} onPress={() => setQueueOpen(true)} />
         </View>
       </View>
 
@@ -322,11 +326,12 @@ function Controls() {
   );
 }
 
-function Pill({ icon, label, active, onPress, dot }: { icon: 'text' | 'list' | 'image-outline'; label: string; active: boolean; onPress: () => void; dot?: boolean }) {
+function Pill({ icon, label, a11y, active, onPress, dot }: { icon: 'text' | 'list' | 'image-outline' | 'musical-notes'; label: string; a11y?: string; active: boolean; onPress: () => void; dot?: boolean }) {
   const t = useTheme();
   return (
     <Pressable
       onPress={onPress}
+      accessibilityLabel={a11y ?? label}
       accessibilityState={{ selected: active }}
       style={({ pressed }) => ({
         flexDirection: 'row',
@@ -339,7 +344,7 @@ function Pill({ icon, label, active, onPress, dot }: { icon: 'text' | 'list' | '
       })}
     >
       <Ionicons name={icon} size={15} color={active ? t.bg : t.muted} />
-      <Text style={{ color: active ? t.bg : t.muted, fontSize: 13.5, fontFamily: F[600] }}>{label}</Text>
+      {!!label && <Text style={{ color: active ? t.bg : t.muted, fontSize: 13.5, fontFamily: F[600] }}>{label}</Text>}
       {dot && !active && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.green }} />}
     </Pressable>
   );

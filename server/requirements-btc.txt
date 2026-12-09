@@ -1,0 +1,7 @@
+# Optional: the more accurate BTC model. Adds ~1 GB (PyTorch).
+-r requirements.txt
+torch>=2.1
+transformers>=4.40
+huggingface_hub>=0.22
+pyyaml>=6.0
+mir_eval>=0.7

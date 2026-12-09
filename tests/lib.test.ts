@@ -336,3 +336,40 @@ test('playback window holds a few songs behind and a batch ahead, wrapping on re
   assert.equal(w.after(5, 6, 'all'), 0);
   assert.deepEqual(w.buildWindow(1, 0, 'all'), { win: [0], pos: 0 });
 });
+
+test('chords: transpose, capo, lookup, lines and guitar shapes', async () => {
+  const c = await import('../src/lib/chords');
+  assert.equal(c.transpose('C', 2), 'D');
+  assert.equal(c.transpose('Am7', -2), 'Gm7');
+  assert.equal(c.transpose('Bb', 1), 'B');
+  assert.equal(c.transpose('G/B', 5), 'C/E');
+  assert.equal(c.transpose('A#', 0, true), 'Bb');
+  assert.equal(c.transpose('N', 3), 'N');
+  assert.equal(c.shapeWithCapo('A', 2), 'G', 'capo 2: play G shape for A');
+
+  const segs = [
+    { start: 0, end: 2, chord: 'N' },
+    { start: 2, end: 6, chord: 'C' },
+    { start: 6, end: 9, chord: 'G' },
+    { start: 9, end: 12, chord: 'Am' },
+  ];
+  assert.equal(c.chordIndexAt(segs, 6.5), 2);
+  assert.equal(c.chordIndexAt(segs, 20), -1);
+  const lines = [
+    { time: 2, text: 'one' },
+    { time: 7, text: 'two' },
+    { time: 10, text: 'three' },
+  ];
+  const per = c.chordsForLines(lines, segs);
+  assert.deepEqual(per[0].map((x) => x.chord), ['C', 'G']);
+  assert.equal(per[0][1].at, 0.8);
+  assert.deepEqual(per[1].map((x) => x.chord), ['G', 'Am']);
+  assert.deepEqual(per[2].map((x) => x.chord), ['Am']);
+  assert.deepEqual(c.uniqueChords(segs), ['C', 'G', 'Am']);
+
+  assert.deepEqual(c.guitarShape('G')!.frets, [3, 2, 0, 0, 0, 3]);
+  assert.deepEqual(c.guitarShape('F'), { frets: [1, 3, 3, 2, 1, 1], barre: 1 });
+  assert.deepEqual(c.guitarShape('Bm'), { frets: [-1, 2, 4, 4, 3, 2], barre: 2 });
+  assert.equal(c.guitarShape('F#m')!.barre, 2);
+  assert.ok(c.guitarShape('C#dim'), 'unusual chords fall back to a basic shape');
+});

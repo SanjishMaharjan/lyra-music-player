@@ -36,6 +36,12 @@ export interface Settings {
   /** how the Songs list is ordered */
   songSort: SongSort;
   songSortDesc: boolean;
+  /** chord server address, e.g. http://192.168.1.20:8000 */
+  chordServer: string;
+  /** optional shared secret for the chord server */
+  chordToken: string;
+  /** spell chords with flats (Bb) instead of sharps (A#) */
+  chordFlats: boolean;
 }
 
 export interface BatchState {
@@ -123,6 +129,9 @@ export const useStore = create<State>()(
         minDuration: 30,
         songSort: 'title',
         songSortDesc: false,
+        chordServer: '',
+        chordToken: '',
+        chordFlats: false,
       },
       scanning: false,
       batch: emptyBatch,
