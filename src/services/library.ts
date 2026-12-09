@@ -2,6 +2,7 @@ import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import {
   baseName,
+  cleanTitle,
   dirOf,
   extOf,
   fileUriToPath,
@@ -36,6 +37,8 @@ export interface Song {
   addedAt?: number;
   /** file modification time (ms), used to notice edited files */
   mtime?: number;
+  /** Android music index id: playback opens content://media/external/audio/media/<id> */
+  mediaId?: string;
   /** writable SAF uri of the song, when it sits inside a folder you've granted */
   safUri?: string;
   /** SAF uri of the song's folder (where .lrc files are created) */
@@ -90,6 +93,7 @@ export interface ScanProgress {
 
 interface Found {
   path: string;
+  mediaId?: string;
   id: string;
   fileName: string;
   folderName: string;
@@ -174,6 +178,7 @@ export async function scanLibrary(opts: {
         byPath.set(k, {
           ...prev,
           path,
+          mediaId: a.id,
           id: pathToFileUri(path),
           fileName: a.filename,
           folderName: prev?.folderName ?? nameFromUri(dirOf(path)),
@@ -201,7 +206,7 @@ export async function scanLibrary(opts: {
     const changed = !prev || (f.mtime && prev.mtime && f.mtime !== prev.mtime);
     let song: Song;
     if (prev && !changed) {
-      song = { ...prev, safUri: f.safUri, dirUri: f.dirUri, lrcUri: f.lrcUri ?? (prev.lrcInApp ? prev.lrcUri : undefined), folderName: f.folderName };
+      song = { ...prev, mediaId: f.mediaId, safUri: f.safUri, dirUri: f.dirUri, lrcUri: f.lrcUri ?? (prev.lrcInApp ? prev.lrcUri : undefined), folderName: f.folderName };
     } else {
       song = await readSong(f);
       if (prev) song = { ...song, addedAt: prev.addedAt ?? song.addedAt, lrcUri: song.lrcUri ?? (prev.lrcInApp ? prev.lrcUri : undefined), lrcInApp: !song.lrcUri && prev.lrcInApp };
@@ -244,11 +249,12 @@ async function readSong(f: Found): Promise<Song> {
   return {
     id: f.id,
     key: songKey(f.id),
+    mediaId: f.mediaId,
     fileName: f.fileName,
     path: f.path,
     folderName: f.folderName,
-    title: tags.title || guess.title,
-    artist: junkArtist(tags.artist) || guess.artist,
+    title: (tags.title && cleanTitle(tags.title)) || tags.title || guess.title,
+    artist: dedupeArtists(junkArtist(tags.artist)) || guess.artist,
     album: tags.album,
     genre: tags.genre,
     duration: f.duration ? Math.round(f.duration) : tags.duration ? Math.round(tags.duration) : undefined,
@@ -259,6 +265,20 @@ async function readSong(f: Found): Promise<Song> {
     dirUri: f.dirUri,
     lrcUri: f.lrcUri,
   };
+}
+
+/** "Billie Eilish, Billie Eilish" → "Billie Eilish" */
+function dedupeArtists(a?: string): string | undefined {
+  if (!a) return a;
+  const parts = a.split(/\s*[,;/&]\s*|\s+feat\.?\s+/i).filter(Boolean);
+  const seen = new Set<string>();
+  const out = parts.filter((p) => {
+    const k = p.toLowerCase();
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  return out.length === parts.length ? a : out.join(', ');
 }
 
 export function readerFor(handle: ReturnType<File['open']>, size: number): ByteReader {

@@ -285,9 +285,12 @@ export const useStore = create<State>()(
           return { ...s, id, key: songKey(id), safUri: s.safUri ?? s.id, addedAt: s.addedAt ?? 0 };
         });
         const roots = p.roots ?? (p.rootUri ? [{ uri: p.rootUri, name: p.rootName ?? 'Music' }] : []);
+        // 1.4.2 plays songs through Android's music index: rescan once so every song gets its index id
+        const needsRescan = songs.some((s) => !s.mediaId && !s.safUri);
         return {
           ...current,
           ...p,
+          lastScan: needsRescan ? undefined : p.lastScan,
           roots,
           onboarded: p.onboarded ?? !!p.rootUri,
           settings: { ...current.settings, ...p.settings },

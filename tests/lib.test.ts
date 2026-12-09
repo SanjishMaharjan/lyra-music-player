@@ -319,3 +319,20 @@ test('sortSongs: each order, direction, missing values last, alphabetical ties',
   assert.equal(ago(0, 90 * 60000), '2 h ago');
   assert.equal(ago(0, 30 * 3600000), 'yesterday');
 });
+
+test('playback window holds a few songs behind and a batch ahead, wrapping on repeat-all', async () => {
+  const w = await import('../src/lib/window');
+  const a = w.buildWindow(480, 100, 'off', 5, 2);
+  assert.deepEqual(a, { win: [98, 99, 100, 101, 102, 103, 104, 105], pos: 2 });
+  const end = w.buildWindow(10, 9, 'off', 5, 2);
+  assert.deepEqual(end, { win: [7, 8, 9], pos: 2 });
+  const wrap = w.buildWindow(10, 9, 'all', 3, 1);
+  assert.deepEqual(wrap.win, [8, 9, 0, 1, 2]);
+  const first = w.buildWindow(5, 0, 'off', 10, 2);
+  assert.deepEqual(first, { win: [0, 1, 2, 3, 4], pos: 0 });
+  const win = [3, 4];
+  assert.deepEqual(w.extend(win, 6, 'off', 10), [5]);
+  assert.equal(w.after(5, 6, 'off'), null);
+  assert.equal(w.after(5, 6, 'all'), 0);
+  assert.deepEqual(w.buildWindow(1, 0, 'all'), { win: [0], pos: 0 });
+});
