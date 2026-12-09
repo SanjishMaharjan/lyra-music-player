@@ -1,6 +1,7 @@
 import { createAudioPlaylist, setAudioModeAsync, type AudioPlaylist, type AudioPlaylistLoopMode } from 'expo-audio';
 import { AppState } from 'react-native';
 import { create } from 'zustand';
+import { DeckPool } from './lib/deckpool';
 import { AHEAD, after, buildWindow, extend } from './lib/window';
 import { useMusic } from './music';
 import { getArtwork, peekArtwork } from './services/artwork';
@@ -59,6 +60,7 @@ export const usePlayer = create<PlayerState>(() => ({
 interface Deck {
   pl: AudioPlaylist;
   win: number[];
+  subs: { remove(): void }[];
 }
 
 let main: Deck | null = null;
@@ -110,33 +112,51 @@ function shuffled<T>(a: T[]): T[] {
 const repeatMode = () => usePlayer.getState().repeat;
 
 // ---------- decks ----------
-function makeDeck(win: number[]): Deck {
-  const { queue, repeat } = usePlayer.getState();
-  const d: Deck = {
-    // native looping only for repeat-one; repeat-all wraps inside the window
-    pl: createAudioPlaylist({ sources: win.map((i) => src(queue[i])), updateInterval: 300, loop: repeat === 'one' ? 'single' : 'none' }),
-    win,
-  };
-  d.pl.addListener('playlistStatusUpdate', (s) => {
-    if (d !== main) return;
-    const err = (s as { error?: { message?: string } }).error;
-    if (err) return void onError(d);
-    const qi = d.win[s.currentIndex] ?? usePlayer.getState().index;
-    usePlayer.setState({ playing: s.playing, buffering: s.isBuffering, position: s.currentTime, duration: s.duration, index: qi });
-    if (s.playing && s.currentTime > 0.3) clearWatchdog();
-    maybeStartFade(qi, s.currentTime, s.duration, s.playing);
-  });
-  d.pl.addListener('trackChanged', ({ currentIndex }) => {
-    if (d !== main) {
-      if (fade && fade.out === d) d.pl.pause(); // outgoing deck ran past its song
-      return;
-    }
-    onTrackStarted(d, currentIndex);
-  });
+function makeDeck(): Deck {
+  const d: Deck = { pl: createAudioPlaylist({ sources: [], updateInterval: 300, loop: 'none' }), win: [], subs: [] };
+  d.subs.push(
+    d.pl.addListener('playlistStatusUpdate', (s) => {
+      if (d !== main) return;
+      const err = (s as { error?: { message?: string } }).error;
+      if (err) return void onError(d);
+      const qi = d.win[s.currentIndex] ?? usePlayer.getState().index;
+      usePlayer.setState({ playing: s.playing, buffering: s.isBuffering, position: s.currentTime, duration: s.duration, index: qi });
+      if (s.playing && s.currentTime > 0.3) clearWatchdog();
+      maybeStartFade(qi, s.currentTime, s.duration, s.playing);
+    }),
+    d.pl.addListener('trackChanged', ({ currentIndex }) => {
+      if (d !== main) {
+        if (fade && fade.out === d) d.pl.pause(); // outgoing deck ran past its song
+        return;
+      }
+      onTrackStarted(d, currentIndex);
+    }),
+  );
   return d;
 }
 
-function release(d: Deck | null) {
+/** Really free a native player (destroy() alone leaves the decoder and media session alive). */
+function freeDeck(d: Deck) {
+  for (const s of d.subs) {
+    try {
+      s.remove();
+    } catch {}
+  }
+  try {
+    d.pl.pause();
+    if (lockScreenOn === d.pl) lockScreenOn = null;
+    d.pl.destroy();
+  } catch {}
+  try {
+    d.pl.release();
+  } catch {}
+  if (main === d) main = null;
+}
+
+const pool = new DeckPool<Deck>(makeDeck, freeDeck);
+
+/** Stop a deck that's no longer playing and empty it, so it holds no decoder. */
+function park(d: Deck | null) {
   if (!d) return;
   try {
     d.pl.pause();
@@ -144,23 +164,34 @@ function release(d: Deck | null) {
       d.pl.setActiveForLockScreen(false);
       lockScreenOn = null;
     }
+    d.pl.clear();
+    d.pl.volume = 1;
   } catch {}
-  try {
-    d.pl.destroy();
-  } catch {}
+  d.win = [];
 }
 
-/** Start queue index `at` on a fresh small deck. */
-function startAt(at: number, opts: { play?: boolean; seek?: number } = {}) {
+/** Put the window around queue index `at` into deck `d`; returns where `at` sits in it. */
+function loadWindow(d: Deck, at: number): number {
+  const { queue, repeat } = usePlayer.getState();
+  const { win, pos } = buildWindow(queue.length, at, repeat);
+  d.pl.pause();
+  d.pl.clear();
+  d.pl.loop = repeat === 'one' ? 'single' : 'none';
+  d.pl.volume = 1;
+  for (const i of win) d.pl.add(src(queue[i]));
+  d.win = win;
+  d.pl.skipTo(pos); // a seek also wakes a deck that had run to the end
+  return pos;
+}
+
+/** Start queue index `at` on the playing deck. `fresh` swaps in a new native player first (after an error). */
+function startAt(at: number, opts: { play?: boolean; seek?: number; fresh?: boolean } = {}) {
   const { queue } = usePlayer.getState();
   if (!queue.length) return;
   cancelFade();
-  const { win, pos } = buildWindow(queue.length, at, repeatMode());
-  const old = main;
-  const d = makeDeck(win);
+  const d = opts.fresh ? pool.replaceMain() : pool.main();
   main = d;
-  release(old);
-  d.pl.skipTo(pos);
+  const pos = loadWindow(d, at);
   if (opts.seek) d.pl.seekTo(opts.seek).catch(() => {});
   if (opts.play !== false) {
     d.pl.play();
@@ -234,13 +265,13 @@ function onError(d: Deck) {
   if (tried + 1 < candidates(id).length) {
     // try the next way of opening this file
     attempt.set(id, tried + 1);
-    startAt(index);
+    startAt(index, { fresh: true });
     return;
   }
   const song = songById(id);
   toast(`Couldn’t play “${song?.title ?? 'this song'}”`, 'alert-circle');
   const n = after(index, queue.length, repeatMode() === 'one' ? 'off' : repeatMode());
-  if (n !== null && n !== index) startAt(n);
+  if (n !== null && n !== index) startAt(n, { fresh: true });
   else {
     d.pl.pause();
     usePlayer.setState({ playing: false, buffering: false });
@@ -264,17 +295,17 @@ function maybeStartFade(qi: number, time: number, duration: number, playing: boo
 function startFade(nextQi: number, secs: number) {
   const out = main;
   if (!out) return;
-  const { queue } = usePlayer.getState();
-  const { win, pos } = buildWindow(queue.length, nextQi, repeatMode());
-  let inc: Deck;
+  const inc = pool.spare();
+  let pos: number;
   try {
-    inc = makeDeck(win);
+    pos = loadWindow(inc, nextQi);
     inc.pl.volume = 0;
-    inc.pl.skipTo(pos);
     inc.pl.play();
   } catch {
+    park(inc);
     return;
   }
+  pool.swap();
   main = inc;
   onTrackStarted(inc, pos);
 
@@ -287,7 +318,7 @@ function startFade(nextQi: number, secs: number) {
     try {
       inc.pl.volume = 1;
     } catch {}
-    release(fade.out);
+    park(fade.out);
     fade = null;
   };
   const timer = setInterval(() => {
@@ -307,7 +338,7 @@ function cancelFade() {
   if (!fade) return;
   clearInterval(fade.timer);
   clearTimeout(fade.guard);
-  release(fade.out);
+  park(fade.out);
   try {
     if (main) main.pl.volume = 1;
   } catch {}

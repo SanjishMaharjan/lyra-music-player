@@ -373,3 +373,49 @@ test('chords: transpose, capo, lookup, lines and guitar shapes', async () => {
   assert.equal(c.guitarShape('F#m')!.barre, 2);
   assert.ok(c.guitarShape('C#dim'), 'unusual chords fall back to a basic shape');
 });
+
+test('deck pool never keeps more than two native players alive, and releases what it drops', async () => {
+  const { DeckPool } = await import('../src/lib/deckpool');
+  let alive = 0;
+  let made = 0;
+  const released: number[] = [];
+  const make = () => {
+    alive++;
+    made++;
+    const id = made;
+    return { id, release: () => (alive--, released.push(id)) };
+  };
+  const pool = new DeckPool(make, (d) => d.release());
+  // 200 song taps and 200 crossfades
+  for (let i = 0; i < 200; i++) {
+    const m = pool.main();
+    assert.ok(m);
+    const spare = pool.spare();
+    assert.notEqual(spare, m);
+    pool.swap();
+    assert.equal(pool.main(), spare);
+  }
+  assert.equal(made, 2, 'only two players ever created');
+  assert.ok(alive <= 2);
+  pool.dispose();
+  assert.equal(alive, 0, 'everything released on dispose');
+  assert.deepEqual(released.sort(), [1, 2]);
+  // usable again after dispose
+  assert.ok(pool.main());
+  assert.equal(made, 3);
+});
+
+test('deck pool replaces a broken main player without growing', async () => {
+  const { DeckPool } = await import('../src/lib/deckpool');
+  let alive = 0;
+  let n = 0;
+  const pool = new DeckPool(
+    () => (alive++, { id: ++n }),
+    () => alive--,
+  );
+  const first = pool.main();
+  pool.spare();
+  for (let i = 0; i < 50; i++) pool.replaceMain(); // 50 failed songs in a row
+  assert.notEqual(pool.main(), first);
+  assert.equal(alive, 2, 'still exactly two players');
+});
